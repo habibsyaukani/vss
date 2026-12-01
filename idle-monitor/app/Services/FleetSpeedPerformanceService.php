@@ -489,10 +489,17 @@ class FleetSpeedPerformanceService
             };
         }
 
+        $nowWita = Carbon::now();
+        $nextHour = ($nowWita->hour + 1) % 24;
+        $meta = $basePayload['meta'];
+        $meta['updated_at_wita'] = $nowWita->format('d M Y H:i') . ' WITA';
+        $meta['current_hour_label'] = str_pad((string) $nowWita->hour, 2, '0', STR_PAD_LEFT)
+            . ':00 - ' . str_pad((string) $nextHour, 2, '0', STR_PAD_LEFT) . ':00 WITA';
+
         return [
             'rows'       => $filteredRows,
             'summary'    => $summary,
-            'meta'       => $basePayload['meta'],
+            'meta'       => $meta,
             'thresholds' => $thresholds,
             'positions'  => $basePayload['positions'],
         ];
