@@ -573,6 +573,7 @@ class FleetSpeedPerformanceService
             $aggShift = ['sum' => 0.0, 'count' => 0, 'max' => 0.0];
 
             $hdDetails = [];
+            $matchedDevices = collect();
             $matchedHdCount = 0;
             $activeHdCount = 0;
 
@@ -584,6 +585,7 @@ class FleetSpeedPerformanceService
 
                 if ($matched) {
                     $matchedHdCount++;
+                    $matchedDevices->push($matched);
                     $lookupIds = array_unique(array_filter([$matched['device_id'], $matched['trimmed_id'] ?? null]));
 
                     foreach ($shiftKeys as $slotKey => $_) {
@@ -653,36 +655,61 @@ class FleetSpeedPerformanceService
                 ];
             }
 
+            $configuredStatus = strtoupper(trim((string) ($fleet->status ?: 'AUTO')));
+            $statusInfo = $this->resolveFleetStatus($configuredStatus, $matchedDevices, $activeHdCount, $windows);
+            $effectiveStatus = $statusInfo['resolved'];
+
+            // Klasifikasikan ulang tiap HD memakai status efektif PC (misal bila AUTO memutuskan BD)
+            foreach ($hdDetails as &$hdItem) {
+                $hdItem['status_3h'] = $this->classifySpeed(
+                    $hdItem['avg_3h'],
+                    $effectiveStatus,
+                    $pcGoodMin,
+                    $pcWarnMin,
+                    $hdItem['status_3h']['level'] !== 'nodata'
+                );
+                $hdItem['status_5h'] = $this->classifySpeed(
+                    $hdItem['avg_5h'],
+                    $effectiveStatus,
+                    $pcGoodMin,
+                    $pcWarnMin,
+                    $hdItem['status_5h']['level'] !== 'nodata'
+                );
+            }
+            unset($hdItem);
+
             $avg3h = $agg3['count'] > 0 ? round($agg3['sum'] / $agg3['count'], 1) : null;
             $avg5h = $agg5['count'] > 0 ? round($agg5['sum'] / $agg5['count'], 1) : null;
             $avgShift = $aggShift['count'] > 0 ? round($aggShift['sum'] / $aggShift['count'], 1) : null;
             $maxSpeed = $aggShift['count'] > 0 ? round($aggShift['max'], 1) : null;
 
             $resultRows[] = [
-                'id'               => $fleet->id,
-                'pc_code'          => $fleet->pc_code,
-                'posisi'           => $fleet->posisi ?: '-',
-                'status'           => strtoupper($fleet->status ?: 'RFU'),
-                'notes'            => $fleet->notes,
-                'target_good'      => $pcGoodMin,
-                'target_warn'      => $pcWarnMin,
-                'total_hd'         => $fleet->units->count(),
-                'matched_hd'       => $matchedHdCount,
-                'active_hd'        => $activeHdCount,
-                'hd_list_label'    => $fleet->units->pluck('hd_code')->implode(', '),
-                'avg_3h'           => $avg3h,
-                'avg_5h'           => $avg5h,
-                'avg_shift'        => $avgShift,
-                'max_speed'        => $maxSpeed,
-                'records_3h'       => $agg3['count'],
-                'records_5h'       => $agg5['count'],
-                'records_shift'    => $aggShift['count'],
-                'status_3h'        => $this->classifySpeed($avg3h, $fleet->status, $pcGoodMin, $pcWarnMin, $agg3['count'] > 0),
-                'status_5h'        => $this->classifySpeed($avg5h, $fleet->status, $pcGoodMin, $pcWarnMin, $agg5['count'] > 0),
-                'status_shift'     => $this->classifySpeed($avgShift, $fleet->status, $pcGoodMin, $pcWarnMin, $aggShift['count'] > 0),
-                'w3_progress'      => $windows['w3_progress'],
-                'w5_progress'      => $windows['w5_progress'],
-                'hd_details'       => $hdDetails,
+                'id'                => $fleet->id,
+                'pc_code'           => $fleet->pc_code,
+                'posisi'            => $fleet->posisi ?: '-',
+                'status'            => $effectiveStatus,
+                'configured_status' => $configuredStatus,
+                'status_source'     => $statusInfo['source'],
+                'notes'             => $fleet->notes,
+                'target_good'       => $pcGoodMin,
+                'target_warn'       => $pcWarnMin,
+                'total_hd'          => $fleet->units->count(),
+                'matched_hd'        => $matchedHdCount,
+                'active_hd'         => $activeHdCount,
+                'hd_list_label'     => $fleet->units->pluck('hd_code')->implode(', '),
+                'avg_3h'            => $avg3h,
+                'avg_5h'            => $avg5h,
+                'avg_shift'         => $avgShift,
+                'max_speed'         => $maxSpeed,
+                'records_3h'        => $agg3['count'],
+                'records_5h'        => $agg5['count'],
+                'records_shift'     => $aggShift['count'],
+                'status_3h'         => $this->classifySpeed($avg3h, $effectiveStatus, $pcGoodMin, $pcWarnMin, $agg3['count'] > 0),
+                'status_5h'         => $this->classifySpeed($avg5h, $effectiveStatus, $pcGoodMin, $pcWarnMin, $agg5['count'] > 0),
+                'status_shift'      => $this->classifySpeed($avgShift, $effectiveStatus, $pcGoodMin, $pcWarnMin, $aggShift['count'] > 0),
+                'w3_progress'       => $windows['w3_progress'],
+                'w5_progress'       => $windows['w5_progress'],
+                'hd_details'        => $hdDetails,
             ];
         }
 
@@ -843,6 +870,41 @@ class FleetSpeedPerformanceService
     }
 
     /**
+     * Tentukan status operasional PC secara otomatis dari kondisi unit & data GPS di database,
+     * kecuali bila user memilih override manual (RFU / BD / STANDBY).
+     */
+    public function resolveFleetStatus(string $configuredStatus, Collection $matchedDevices, int $activeHdCount, array $windows): array
+    {
+        $configured = strtoupper(trim($configuredStatus ?: 'AUTO'));
+        if ($configured !== 'AUTO') {
+            return ['resolved' => $configured, 'source' => 'manual'];
+        }
+
+        if ($matchedDevices->isEmpty()) {
+            return ['resolved' => 'NO DATA', 'source' => 'auto'];
+        }
+
+        if ($activeHdCount > 0) {
+            return ['resolved' => 'RFU', 'source' => 'auto'];
+        }
+
+        $allInactiveInDb = $matchedDevices->every(fn ($d) => strtolower((string) ($d['status'] ?? '')) !== 'active');
+        if ($allInactiveInDb) {
+            return ['resolved' => 'BD', 'source' => 'auto'];
+        }
+
+        if (($windows['shift_progress'] ?? '') === 'upcoming') {
+            return ['resolved' => 'STANDBY', 'source' => 'auto'];
+        }
+
+        if (($windows['shift_progress'] ?? '') === 'completed') {
+            return ['resolved' => 'BD', 'source' => 'auto'];
+        }
+
+        return ['resolved' => 'RFU', 'source' => 'auto'];
+    }
+
+    /**
      * Simpan atau perbarui satu baris Settingan Fleet beserta daftar HD-nya.
      */
     public function saveFleetSetting(array $data, ?int $userId = null): array
@@ -851,7 +913,7 @@ class FleetSpeedPerformanceService
         $shift = trim((string) ($data['shift'] ?? 'shift1'));
         $pcCode = strtoupper(trim((string) $data['pc_code']));
         $posisi = isset($data['posisi']) ? strtoupper(trim((string) $data['posisi'])) : null;
-        $status = strtoupper(trim((string) ($data['status'] ?? 'RFU')));
+        $status = strtoupper(trim((string) ($data['status'] ?? 'AUTO')));
         $hdCodes = $this->parseHdCodes($data['hd_codes'] ?? '');
 
         $deviceIndex = $this->getDeviceIndex();
@@ -1005,9 +1067,13 @@ class FleetSpeedPerformanceService
             }
 
             $posisi = $cols[1] ?? '';
-            $status = strtoupper($cols[2] ?? 'RFU');
-            if (!in_array($status, ['RFU', 'BD', 'STANDBY'], true)) {
-                $status = str_contains($status, 'BD') ? 'BD' : 'RFU';
+            $rawStatus = strtoupper(trim((string) ($cols[2] ?? '')));
+            if ($rawStatus === '' || $rawStatus === 'AUTO') {
+                $status = 'AUTO';
+            } elseif (in_array($rawStatus, ['RFU', 'BD', 'STANDBY'], true)) {
+                $status = $rawStatus;
+            } else {
+                $status = str_contains($rawStatus, 'BD') ? 'BD' : 'AUTO';
             }
 
             $hdRaw = isset($cols[3]) ? implode(',', array_slice($cols, 3)) : '';

@@ -29,6 +29,17 @@ class SpeedPerformanceController extends Controller
         // ✅ All device sidebar data is cached for 5 minutes (trait)
         $sidebar = $this->getDeviceSidebarData();
         $sidebar['fleetThresholds'] = $this->fleetService->getThresholds();
+        $sidebar['fleetDevices'] = collect($this->fleetService->getDeviceIndex()['list'] ?? [])
+            ->map(fn ($d) => [
+                'device_id'   => $d['device_id'],
+                'device_name' => $d['device_name'],
+                'unit_code'   => $d['unit_code'],
+                'location'    => $d['location'],
+                'series'      => $d['series'],
+                'status'      => $d['status'],
+            ])
+            ->values()
+            ->all();
 
         return view('frontend.speed-performance.index', $sidebar);
     }
@@ -460,12 +471,16 @@ class SpeedPerformanceController extends Controller
             'shift'       => 'required|string|max:32',
             'pc_code'     => 'required|string|max:64',
             'posisi'      => 'nullable|string|max:120',
-            'status'      => 'required|in:RFU,BD,STANDBY',
+            'status'      => 'nullable|in:AUTO,RFU,BD,STANDBY',
             'target_good' => 'nullable|numeric|min:0|max:200',
             'target_warn' => 'nullable|numeric|min:0|max:200',
             'notes'       => 'nullable|string|max:1000',
             'hd_codes'    => 'nullable|string|max:5000',
         ]);
+
+        if (empty($validated['status'])) {
+            $validated['status'] = 'AUTO';
+        }
 
         $res = $this->fleetService->saveFleetSetting($validated, auth()->id());
 

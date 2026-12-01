@@ -54,16 +54,49 @@
     .search-box input::placeholder {
         color: #64748b;
     }
-    .form-select-sm {
+    .sidebar .form-select-sm {
         font-size: 13px;
         border-color: rgba(255,255,255,0.1);
         border-radius: 6px;
         background-color: rgba(255,255,255,0.05);
         color: white;
     }
-    .form-select-sm option {
+    .sidebar .form-select-sm option {
         background-color: #0b1a30;
         color: white;
+    }
+    .modal .form-select-sm,
+    .modal .form-control-sm {
+        background-color: #ffffff;
+        color: #0f172a;
+        border-color: #cbd5e1;
+    }
+    .modal .form-select-sm option {
+        background-color: #ffffff;
+        color: #0f172a;
+    }
+    .quick-unit-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 9px;
+        font-size: 11px;
+        font-weight: 600;
+        border-radius: 999px;
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        color: #334155;
+        cursor: pointer;
+        transition: all 0.12s;
+    }
+    .quick-unit-chip:hover {
+        border-color: #2563eb;
+        color: #1d4ed8;
+    }
+    .quick-unit-chip.selected {
+        background: #2563eb;
+        border-color: #2563eb;
+        color: #ffffff;
     }
     .btn-select-all {
         color: #1963f2;
@@ -875,16 +908,26 @@
                         </select>
                     </div>
                     <div class="col-md-2">
-                        <label class="form-label small fw-bold mb-1">STATUS *</label>
-                        <select id="fsStatus" class="form-select form-select-sm">
-                            <option value="RFU">RFU</option>
-                            <option value="BD">BD</option>
-                            <option value="STANDBY">STANDBY</option>
+                        <label class="form-label small fw-bold mb-1">SERIES (Filter Unit)</label>
+                        <select id="fsSeries" class="form-select form-select-sm">
+                            <option value="">Semua Series</option>
+                            @foreach($seriesList as $s)
+                                <option value="{{ $s }}">{{ $s }}</option>
+                            @endforeach
                         </select>
                     </div>
-                    <div class="col-md-4">
-                        <label class="form-label small fw-bold mb-1">DAFTAR UNIT (HD / DT / OHT)</label>
-                        <input type="text" id="fsHdCodes" class="form-control form-control-sm" placeholder="misal: 805, 713, DT-1028">
+                    <div class="col-md-2">
+                        <label class="form-label small fw-bold mb-1">STATUS</label>
+                        <select id="fsStatus" class="form-select form-select-sm">
+                            <option value="AUTO">Otomatis (Dari DB)</option>
+                            <option value="RFU">Manual: RFU</option>
+                            <option value="BD">Manual: BD</option>
+                            <option value="STANDBY">Manual: STANDBY</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small fw-bold mb-1">NO UNIT (HD/DT/OHT)</label>
+                        <input type="text" id="fsHdCodes" class="form-control form-control-sm" placeholder="805, 713, 832">
                     </div>
                     <div class="col-md-2 d-flex gap-1">
                         <button type="submit" class="btn btn-success btn-sm w-100" id="btnSaveFleetSetting">
@@ -893,6 +936,13 @@
                         <button type="button" class="btn btn-outline-secondary btn-sm" id="btnResetFleetForm" title="Reset Form">
                             <i class="fas fa-undo"></i>
                         </button>
+                    </div>
+                    <div class="col-12 mt-2 pt-2 border-top">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="small text-muted fw-semibold"><i class="fas fa-hand-pointer me-1 text-primary"></i>Pilih Cepat Unit dari Database (sesuai Posisi &amp; Series di atas):</span>
+                            <span class="small text-muted" id="fsQuickPickCount">0 unit</span>
+                        </div>
+                        <div id="fsQuickPickContainer" class="d-flex flex-wrap gap-1" style="max-height: 115px; overflow-y: auto;"></div>
                     </div>
                 </form>
 
@@ -1292,11 +1342,12 @@ $(document).ready(function() {
         let html = '';
         rows.forEach((r, idx) => {
             const statusUpper = (r.status || 'RFU').toUpperCase();
+            const autoTag = r.status_source === 'auto' ? ' <span style="font-size:10px;opacity:0.75;">(Auto)</span>' : '';
             const statusBadge = statusUpper === 'BD'
-                ? '<span class="badge-fleet badge-fleet-bd">BD</span>'
-                : (statusUpper === 'STANDBY'
-                    ? '<span class="badge-fleet badge-fleet-nodata">STANDBY</span>'
-                    : '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">RFU</span>');
+                ? `<span class="badge-fleet badge-fleet-bd">BD${autoTag}</span>`
+                : (statusUpper === 'STANDBY' || statusUpper === 'NO DATA'
+                    ? `<span class="badge-fleet badge-fleet-nodata">${escapeHtml(statusUpper)}${autoTag}</span>`
+                    : `<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">RFU${autoTag}</span>`);
 
             const avgShiftTxt = (r.avg_shift !== null && r.avg_shift !== undefined)
                 ? `<span class="fw-bold text-primary">${Number(r.avg_shift).toFixed(1)}</span> <span class="text-muted small">km/h</span>`
@@ -1395,13 +1446,83 @@ $(document).ready(function() {
         $el.removeClass('d-none alert-success alert-danger alert-warning').addClass('alert-' + type).html(msg);
     }
 
+    const fleetMasterDevices = @json($fleetDevices ?? []);
+
+    function parseCurrentHdCodeSet() {
+        const raw = $('#fsHdCodes').val() || '';
+        const parts = raw.split(/[,;\r\n\t\s]+/).map(s => s.trim().toUpperCase()).filter(Boolean);
+        return new Set(parts);
+    }
+
+    function renderQuickPickUnits() {
+        const pos = ($('#fsPosisi').val() || '').trim().toUpperCase();
+        const ser = ($('#fsSeries').val() || '').trim().toUpperCase();
+        const selectedSet = parseCurrentHdCodeSet();
+
+        const filtered = fleetMasterDevices.filter(d => {
+            const dName = (d.device_name || '').toUpperCase();
+            const dLoc = (d.location || '').trim().toUpperCase();
+            const dSer = (d.series || '').trim().toUpperCase();
+
+            // Prioritaskan unit hauler (HD / DT / OHT) agar list bersih dan relevan
+            const isHauler = dName.includes('-HD-') || dName.includes('-DT-') || dSer.includes('HD') || dSer.includes('OHT') || dSer.includes('VOLVO') || dSer.includes('HINO');
+            if (!isHauler) return false;
+
+            if (pos && dLoc !== pos && !dLoc.includes(pos)) return false;
+            if (ser) {
+                if (ser === 'VOLVO' || ser === 'DT VOLVO') {
+                    if (!dSer.includes('VOLVO') && !dSer.includes('FMX')) return false;
+                } else if (!dSer.includes(ser)) {
+                    return false;
+                }
+            }
+            return true;
+        });
+
+        $('#fsQuickPickCount').text(`${filtered.length} unit tersedia`);
+        const $container = $('#fsQuickPickContainer');
+        if (filtered.length === 0) {
+            $container.html('<span class="small text-muted">Tidak ada unit hauler yang cocok dengan Posisi/Series ini. Anda tetap bisa mengetik nomor unit secara manual di atas.</span>');
+            return;
+        }
+
+        let html = '';
+        filtered.slice(0, 80).forEach(d => {
+            const displayLabel = d.device_name || d.unit_code || d.device_id;
+            const tokens = String(displayLabel).toUpperCase().split(/[-_\s]+/);
+            const shortCode = tokens[tokens.length - 1] || displayLabel;
+            const isSelected = selectedSet.has(shortCode) || selectedSet.has(String(displayLabel).toUpperCase());
+            html += `<button type="button" class="quick-unit-chip ${isSelected ? 'selected' : ''}" data-code="${escapeHtml(shortCode)}" data-fullname="${escapeHtml(displayLabel)}" title="Klik untuk tambah/hapus ${escapeHtml(displayLabel)} (${escapeHtml(d.series || '-')})">${escapeHtml(displayLabel)}</button>`;
+        });
+        $container.html(html);
+    }
+
     function resetFleetForm() {
         $('#fsId').val('');
         $('#fsPcCode').val('');
         $('#fsPosisi').val('');
-        $('#fsStatus').val('RFU');
+        $('#fsSeries').val('');
+        $('#fsStatus').val('AUTO');
         $('#fsHdCodes').val('');
+        renderQuickPickUnits();
     }
+
+    $('#fsPosisi, #fsSeries').on('change', renderQuickPickUnits);
+    $('#fsHdCodes').on('input', renderQuickPickUnits);
+    $(document).on('click', '.quick-unit-chip', function() {
+        const shortCode = String($(this).data('code')).toUpperCase();
+        const fullName = String($(this).data('fullname')).toUpperCase();
+        const raw = $('#fsHdCodes').val() || '';
+        let list = raw.split(/[,;\r\n\t]+/).map(s => s.trim()).filter(Boolean);
+        const idx = list.findIndex(x => x.toUpperCase() === shortCode || x.toUpperCase() === fullName);
+        if (idx >= 0) {
+            list.splice(idx, 1);
+        } else {
+            list.push(shortCode);
+        }
+        $('#fsHdCodes').val(list.join(', '));
+        renderQuickPickUnits();
+    });
 
     async function loadModalFleetSettings() {
         const date = $('#filterDate').val();
@@ -1442,7 +1563,7 @@ $(document).ready(function() {
                     <tr>
                         <td class="fw-bold">${escapeHtml(item.pc_code)}</td>
                         <td>${escapeHtml(item.posisi || '-')}</td>
-                        <td><span class="badge ${item.status === 'BD' ? 'bg-secondary' : 'bg-success'}">${escapeHtml(item.status)}</span></td>
+                        <td><span class="badge ${item.status === 'BD' ? 'bg-secondary' : (item.status === 'AUTO' ? 'bg-primary' : 'bg-success')}">${escapeHtml(item.status === 'AUTO' ? 'AUTO (Otomatis)' : item.status)}</span></td>
                         <td>${unitBadges || '<span class="text-muted small">-</span>'}</td>
                         <td>
                             <button type="button" class="btn btn-outline-primary btn-xs btn-sm py-0 px-2 btn-edit-fleet" data-idx="${idx}" title="Edit"><i class="fas fa-edit"></i></button>
@@ -1476,8 +1597,10 @@ $(document).ready(function() {
             $('#fsPosisi').append(`<option value="${escapeHtml(posVal)}">${escapeHtml(posVal)}</option>`);
         }
         $('#fsPosisi').val(posVal);
-        $('#fsStatus').val(item.status || 'RFU');
+        $('#fsSeries').val('');
+        $('#fsStatus').val(item.status || 'AUTO');
         $('#fsHdCodes').val(item.hd_codes_text || '');
+        renderQuickPickUnits();
     });
 
     $('#fleetSettingForm').on('submit', async function(e) {
