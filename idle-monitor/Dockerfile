@@ -35,6 +35,7 @@ RUN mkdir -p /home/appuser/.composer && \
 
 # Add custom php settings
 COPY docker/php/local.ini /usr/local/etc/php/conf.d/local.ini
+COPY docker/php/zz-fpm-pool.conf /usr/local/etc/php-fpm.d/zz-fpm-pool.conf
 
 # Expose port 9000 and start php-fpm server
 EXPOSE 9000

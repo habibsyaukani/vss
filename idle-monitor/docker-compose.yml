@@ -15,6 +15,7 @@ services:
     volumes:
       - ./:/var/www
       - ./docker/php/local.ini:/usr/local/etc/php/conf.d/local.ini
+      - ./docker/php/zz-fpm-pool.conf:/usr/local/etc/php-fpm.d/zz-fpm-pool.conf
       - /data/backups:/data/backups  # Mount HDD backup folder into container
     networks:
       - idle-network

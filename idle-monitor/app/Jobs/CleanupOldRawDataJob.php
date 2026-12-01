@@ -92,56 +92,67 @@ class CleanupOldRawDataJob implements ShouldQueue
     private function cleanupAlarmRaw(Carbon $cutoffDate): void
     {
         try {
-            // Hitung jumlah record yang akan dihapus
-            $countToDelete = AlarmRaw::where('created_at', '<', $cutoffDate)->count();
+            $hasOldRecords = AlarmRaw::where('created_at', '<', $cutoffDate)->exists();
 
-            if ($countToDelete === 0) {
+            if (!$hasOldRecords) {
                 SystemLogger::info('CLEANUP_ALARM_RAW', 'No alarm_raw records to cleanup', [
                     'cutoff_date' => $cutoffDate->toDateTimeString(),
                 ]);
                 return;
             }
 
-            // SAFETY CHECK: Hanya hapus data yang sudah ada di idle_alarms
-            // Ambil GUIDs dari alarm_raw yang mau dihapus
-            $rawGuids = AlarmRaw::where('created_at', '<', $cutoffDate)
-                ->where('alarm_type', 32) // Type 32 = Idle alarms
-                ->pluck('guid')
-                ->toArray();
-
-            $guidChunks = array_chunk($rawGuids, 1000);
+            // SAFETY CHECK: Proses per batch agar RAM dan InnoDB redo log tidak terbebani
             $deletedCount = 0;
+            $totalOldIdle = 0;
             $totalProcessedGuids = 0;
 
-            foreach ($guidChunks as $chunk) {
-                // Cek mana yang sudah ada di idle_alarms
-                $processedGuids = DB::table('idle_alarms')
-                    ->whereIn('guid', $chunk)
-                    ->pluck('guid')
-                    ->toArray();
+            AlarmRaw::where('created_at', '<', $cutoffDate)
+                ->where('alarm_type', 32) // Type 32 = Idle alarms
+                ->select('id', 'guid')
+                ->chunkById(1000, function ($rows) use (&$deletedCount, &$totalOldIdle, &$totalProcessedGuids) {
+                    $totalOldIdle += $rows->count();
+                    $chunkGuids = $rows->pluck('guid')->filter()->unique()->values()->toArray();
 
-                $totalProcessedGuids += count($processedGuids);
+                    if (empty($chunkGuids)) {
+                        return;
+                    }
 
-                // Hapus HANYA data yang sudah diproses ke idle_alarms
-                if (!empty($processedGuids)) {
-                    $deleted = AlarmRaw::where('created_at', '<', $cutoffDate)
-                        ->whereIn('guid', $processedGuids)
-                        ->delete();
-                    $deletedCount += $deleted;
-                }
-            }
+                    $processedGuids = DB::table('idle_alarms')
+                        ->whereIn('guid', $chunkGuids)
+                        ->pluck('guid')
+                        ->flip();
+
+                    $totalProcessedGuids += $processedGuids->count();
+
+                    $idsToDelete = $rows
+                        ->filter(fn ($row) => isset($processedGuids[$row->guid]))
+                        ->pluck('id')
+                        ->toArray();
+
+                    if (!empty($idsToDelete)) {
+                        $deletedCount += AlarmRaw::whereIn('id', $idsToDelete)->delete();
+                        usleep(200000); // Jeda 0.2s untuk menekan tekanan Disk I/O & redo log
+                    }
+                });
 
             SystemLogger::info('CLEANUP_ALARM_RAW_VALIDATION', 'Validating data before cleanup', [
-                'total_old_records' => count($rawGuids),
+                'total_old_records' => $totalOldIdle,
                 'already_processed' => $totalProcessedGuids,
-                'not_processed_yet' => count($rawGuids) - $totalProcessedGuids,
+                'not_processed_yet' => max(0, $totalOldIdle - $totalProcessedGuids),
             ]);
 
-            // Untuk non-idle alarms (type != 32), hapus yang sudah lama
-            // Karena tidak semua alarm type ada tabel terpisah
-            $nonIdleDeleted = AlarmRaw::where('created_at', '<', $cutoffDate)
-                ->where('alarm_type', '!=', 32)
-                ->delete();
+            // Untuk non-idle alarms (type != 32), hapus bertahap per 5.000 baris
+            $nonIdleDeleted = 0;
+            do {
+                $deleted = AlarmRaw::where('created_at', '<', $cutoffDate)
+                    ->where('alarm_type', '!=', 32)
+                    ->limit(5000)
+                    ->delete();
+                $nonIdleDeleted += $deleted;
+                if ($deleted > 0) {
+                    usleep(300000); // Jeda 0.3s antar batch
+                }
+            } while ($deleted > 0);
 
             $totalDeleted = $deletedCount + $nonIdleDeleted;
 
@@ -167,7 +178,7 @@ class CleanupOldRawDataJob implements ShouldQueue
      * 
      * SAFETY: Hanya hapus data yang sudah ada di tabel gps_tracks
      * - Validasi berdasarkan device_id + gps_time
-     * - Pastikan data raw sudah diproses ke tabel final
+     * - Hapus bertahap per 5.000 baris agar MySQL tidak overload / crash recovery
      */
     private function cleanupGpsRaw(Carbon $cutoffDate): void
     {
@@ -178,12 +189,12 @@ class CleanupOldRawDataJob implements ShouldQueue
                 return;
             }
 
-            // Hitung jumlah record yang akan dihapus
-            $countToDelete = DB::table('gps_tracks_raw')
+            // Cek cepat apakah ada record yang perlu dihapus
+            $hasOldRecords = DB::table('gps_tracks_raw')
                 ->where('created_at', '<', $cutoffDate)
-                ->count();
+                ->exists();
 
-            if ($countToDelete === 0) {
+            if (!$hasOldRecords) {
                 SystemLogger::info('CLEANUP_GPS_RAW', 'No gps_tracks_raw records to cleanup', [
                     'cutoff_date' => $cutoffDate->toDateTimeString(),
                 ]);
@@ -222,10 +233,18 @@ class CleanupOldRawDataJob implements ShouldQueue
 
             // Hanya hapus jika mayoritas data sudah diproses (> 95%)
             if ($processedPercentage >= 95) {
-                // Hapus data lama
-                $deletedCount = DB::table('gps_tracks_raw')
-                    ->where('created_at', '<', $cutoffDate)
-                    ->delete();
+                // Hapus bertahap per 5.000 baris untuk mencegah redo log lag & table lock
+                $deletedCount = 0;
+                do {
+                    $deleted = DB::table('gps_tracks_raw')
+                        ->where('created_at', '<', $cutoffDate)
+                        ->limit(5000)
+                        ->delete();
+                    $deletedCount += $deleted;
+                    if ($deleted > 0) {
+                        usleep(500000); // Jeda 0.5s untuk menekan Disk I/O SSD
+                    }
+                } while ($deleted > 0);
 
                 SystemLogger::success('CLEANUP_GPS_RAW', 'Cleaned up gps_tracks_raw table', [
                     'deleted_count' => $deletedCount,
