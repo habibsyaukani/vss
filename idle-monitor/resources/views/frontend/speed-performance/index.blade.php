@@ -1676,12 +1676,25 @@ $(document).ready(function() {
         return '<span class="status-chip-rfu">RFU</span>';
     }
 
+    function getCompactSidebarDeviceIds() {
+        const total = $('.device-checkbox').length;
+        const selected = getSelectedDevices();
+        if (total > 0 && selected.length >= total) {
+            return '';
+        }
+        if (selected.length === 0) {
+            return '__NONE__';
+        }
+        return selected.join(',');
+    }
+
     async function loadFleetData() {
         $('#fleetSkeleton').css('display', 'flex');
         try {
             const resp = await $.ajax({
                 url: "{{ route('frontend.speed-performance.fleet-data') }}",
-                type: 'GET',
+                type: 'POST',
+                headers: { 'X-CSRF-TOKEN': CSRF_TOKEN },
                 data: {
                     date: $('#filterDate').val(),
                     shift: $('#filterShift').val(),
@@ -1692,7 +1705,7 @@ $(document).ready(function() {
                     search: $('#fleetSearchInput').val(),
                     location: $('#locationFilter').val(),
                     series: $('#seriesFilter').val(),
-                    device_ids: getSelectedDevices()
+                    device_ids: getCompactSidebarDeviceIds()
                 }
             });
 
@@ -1795,7 +1808,9 @@ $(document).ready(function() {
             });
         } catch (err) {
             console.error('Error loading fleet data:', err);
-            $('#fleetTableBody').html('<tr><td colspan="10" class="text-center text-danger py-4">Gagal memuat data fleet. Coba muat ulang halaman.</td></tr>');
+            const statusTxt = err.status ? ` (HTTP ${err.status})` : '';
+            const detailTxt = err.responseJSON?.message || err.statusText || '';
+            $('#fleetTableBody').html(`<tr><td colspan="10" class="text-center text-danger py-4">Gagal memuat data fleet${escapeHtml(statusTxt)}${detailTxt ? ': ' + escapeHtml(detailTxt) : ''}. Coba muat ulang halaman.</td></tr>`);
         } finally {
             $('#fleetSkeleton').hide();
         }
@@ -1903,7 +1918,7 @@ $(document).ready(function() {
             search: $('#fleetSearchInput').val(),
             location: $('#locationFilter').val(),
             series: $('#seriesFilter').val(),
-            device_ids: getSelectedDevices().join(',')
+            device_ids: getCompactSidebarDeviceIds()
         };
         $.each(payload, function(k, v) {
             $('<input>').attr({ type: 'hidden', name: k, value: v }).appendTo(form);

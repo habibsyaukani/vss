@@ -33,7 +33,7 @@ Route::middleware(['auth', 'fleet_manager', 'single_session'])->prefix('')->name
     Route::post('/speed-performance/export', [App\Http\Controllers\Frontend\SpeedPerformanceController::class, 'export'])->name('speed-performance.export');
 
     // Speed Performance Per PC / Fleet (Settingan Fleet)
-    Route::get('/speed-performance/fleet-data', [App\Http\Controllers\Frontend\SpeedPerformanceController::class, 'getFleetData'])->name('speed-performance.fleet-data');
+    Route::match(['get', 'post'], '/speed-performance/fleet-data', [App\Http\Controllers\Frontend\SpeedPerformanceController::class, 'getFleetData'])->name('speed-performance.fleet-data');
     Route::match(['get', 'post'], '/speed-performance/fleet-export', [App\Http\Controllers\Frontend\SpeedPerformanceController::class, 'exportFleet'])->name('speed-performance.fleet-export');
     Route::get('/speed-performance/fleet-settings', [App\Http\Controllers\Frontend\SpeedPerformanceController::class, 'listFleetSettings'])->name('speed-performance.fleet-settings.list');
     Route::post('/speed-performance/fleet-settings', [App\Http\Controllers\Frontend\SpeedPerformanceController::class, 'saveFleetSetting'])->name('speed-performance.fleet-settings.save');
