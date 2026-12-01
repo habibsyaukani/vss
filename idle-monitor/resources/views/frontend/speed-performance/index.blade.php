@@ -26,16 +26,29 @@
         margin-bottom: 8px;
         display: block;
     }
-    .form-select-sm {
+    .sidebar .form-select-sm {
         font-size: 13px;
         border-color: rgba(255,255,255,0.1);
         border-radius: 6px;
         background-color: rgba(255,255,255,0.05);
         color: white;
     }
-    .form-select-sm option {
+    .sidebar .form-select-sm option {
         background-color: #0b1a30;
         color: white;
+    }
+    .modal .form-select-sm,
+    .modal .form-control-sm,
+    .modal .form-select,
+    .modal .form-control {
+        background-color: #ffffff;
+        color: #0f172a;
+        border-color: #cbd5e1;
+    }
+    .modal .form-select-sm option,
+    .modal .form-select option {
+        background-color: #ffffff;
+        color: #0f172a;
     }
     .btn-select-all {
         color: #1963f2;
@@ -309,6 +322,187 @@
     #exportLoading .spinner-border {
         width: 3rem; height: 3rem; color: #1963f2;
     }
+
+    /* ===== FLEET SPEED PERFORMANCE ===== */
+    .mode-tabs-wrap {
+        display: inline-flex;
+        gap: 6px;
+        border-bottom: 1px solid #e2e8f0;
+        width: 100%;
+        margin-bottom: 18px;
+    }
+    .mode-tab-btn {
+        background: transparent;
+        border: none;
+        border-bottom: 2px solid transparent;
+        padding: 10px 16px;
+        font-size: 13px;
+        font-weight: 600;
+        color: #64748b;
+        cursor: pointer;
+        transition: all 0.15s ease;
+    }
+    .mode-tab-btn:hover {
+        color: #0f172a;
+    }
+    .mode-tab-btn.active {
+        color: #2563eb;
+        border-bottom-color: #2563eb;
+    }
+    .threshold-legend {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 6px 12px;
+        font-size: 12px;
+    }
+    .threshold-pill {
+        padding: 3px 9px;
+        border-radius: 6px;
+        font-weight: 600;
+        font-size: 11px;
+    }
+    .threshold-pill-blue { background: #eff6ff; color: #1d4ed8; }
+    .threshold-pill-yellow { background: #fef3c7; color: #b45309; }
+    .threshold-pill-red { background: #fee2e2; color: #b91c1c; }
+    .threshold-pill-bd { background: #f1f5f9; color: #475569; }
+
+    .fleet-kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 14px;
+        margin-bottom: 18px;
+    }
+    @media (max-width: 1100px) {
+        .fleet-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .fleet-kpi-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 14px 16px;
+        border-left-width: 4px;
+    }
+    .fleet-kpi-total { border-left-color: #334155; }
+    .fleet-kpi-blue { border-left-color: #2563eb; }
+    .fleet-kpi-yellow { border-left-color: #d97706; }
+    .fleet-kpi-red { border-left-color: #e11d48; }
+    .fleet-kpi-bd { border-left-color: #64748b; }
+    .fleet-kpi-label {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        color: #64748b;
+        text-transform: uppercase;
+        margin-bottom: 6px;
+    }
+    .fleet-kpi-val {
+        font-size: 26px;
+        font-weight: 700;
+        line-height: 1.1;
+        margin-bottom: 4px;
+    }
+    .fleet-kpi-sub {
+        font-size: 11px;
+        color: #64748b;
+    }
+
+    .badge-fleet-blue { background: #dbeafe; color: #1d4ed8; font-weight: 700; padding: 3px 9px; border-radius: 999px; font-size: 11px; display: inline-block; }
+    .badge-fleet-yellow { background: #fef3c7; color: #b45309; font-weight: 700; padding: 3px 9px; border-radius: 999px; font-size: 11px; display: inline-block; }
+    .badge-fleet-red { background: #fee2e2; color: #b91c1c; font-weight: 700; padding: 3px 9px; border-radius: 999px; font-size: 11px; display: inline-block; }
+    .badge-fleet-bd { background: #e2e8f0; color: #475569; font-weight: 700; padding: 3px 9px; border-radius: 999px; font-size: 11px; display: inline-block; }
+    .badge-fleet-nodata { background: #f8fafc; color: #64748b; border: 1px solid #cbd5e1; font-weight: 600; padding: 2px 8px; border-radius: 999px; font-size: 11px; display: inline-block; }
+
+    .status-chip-rfu { background: #dcfce7; color: #15803d; font-weight: 700; padding: 3px 10px; border-radius: 6px; font-size: 11px; }
+    .status-chip-bd { background: #fee2e2; color: #b91c1c; font-weight: 700; padding: 3px 10px; border-radius: 6px; font-size: 11px; }
+    .status-chip-standby { background: #fef3c7; color: #b45309; font-weight: 700; padding: 3px 10px; border-radius: 6px; font-size: 11px; }
+
+    .fleet-filter-bar {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 12px 14px;
+        margin-bottom: 14px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        justify-content: space-between;
+    }
+
+    /* Tiered Database Unit Picker */
+    .unit-picker-panel {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 12px;
+    }
+    .unit-picker-grid {
+        max-height: 210px;
+        overflow-y: auto;
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+        gap: 6px;
+        padding: 4px 2px;
+    }
+    .unit-picker-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 6px 9px;
+        border: 1px solid #cbd5e1;
+        border-radius: 7px;
+        background: #ffffff;
+        cursor: pointer;
+        font-size: 12px;
+        transition: all 0.12s ease;
+        user-select: none;
+    }
+    .unit-picker-item:hover {
+        border-color: #2563eb;
+        background: #eff6ff;
+    }
+    .unit-picker-item.selected {
+        border-color: #2563eb;
+        background: #dbeafe;
+        color: #1e3a8a;
+        font-weight: 600;
+    }
+    .selected-chips-wrap {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        min-height: 36px;
+        padding: 6px 8px;
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 7px;
+    }
+    .selected-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        background: #2563eb;
+        color: #ffffff;
+        font-size: 11px;
+        font-weight: 600;
+        padding: 3px 8px;
+        border-radius: 999px;
+    }
+    .selected-chip button {
+        border: none;
+        background: transparent;
+        color: #ffffff;
+        padding: 0;
+        line-height: 1;
+        cursor: pointer;
+        font-size: 13px;
+    }
 </style>
 @endsection
 
@@ -401,53 +595,34 @@
 @endsection
 
 @section('content')
-<div class="page-title">
-    <i class="fas fa-truck-fast"></i>
-    <h1>Fleet Speed Performance</h1>
-</div>
-<p class="page-subtitle">Rata-rata & kecepatan maksimum per unit per hari</p>
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-2">
+    <div>
+        <div class="page-title mb-1">
+            <i class="fas fa-truck-fast"></i>
+            <h1>Fleet Speed Performance</h1>
+        </div>
+        <p class="page-subtitle mb-0">Monitoring performa kecepatan per PC / Fleet berbasis Settingan Fleet dan detail per unit</p>
+    </div>
 
-<!-- Summary Cards -->
-<div class="row mb-4">
-    <div class="col-md-3">
-        <div class="summary-card">
-            <div class="summary-title">TOTAL RECORDS</div>
-            <div class="summary-value" id="cardTotalRecords">0</div>
-        </div>
-    </div>
-    <div class="col-md-3">
-        <div class="summary-card">
-            <div class="summary-title">AVG SPEED</div>
-            <div class="summary-value text-primary" id="cardAvgSpeed">0.0 <span style="font-size: 16px;">km/h</span></div>
-            <div class="summary-desc">Rata-rata semua unit</div>
-        </div>
-    </div>
-    <div class="col-md-3">
-        <div class="summary-card">
-            <div class="summary-title">MAX SPEED</div>
-            <div class="summary-value text-danger" id="cardMaxSpeed">0.0 <span style="font-size: 16px;">km/h</span></div>
-            <div class="summary-desc">Kecepatan tertinggi</div>
-        </div>
-    </div>
-    <div class="col-md-3">
-        <div class="summary-card">
-            <div class="summary-title">DEVICES</div>
-            <div class="summary-value" id="cardDevices">0</div>
-            <div class="summary-desc">Kendaraan aktif</div>
-        </div>
+    <div class="threshold-legend" id="thresholdLegendWrap">
+        <span class="text-muted fw-semibold me-1">Threshold:</span>
+        <span class="threshold-pill threshold-pill-blue">Bagus &ge; <span id="legendGoodMin">{{ number_format($fleetThresholds['good_min'] ?? 22, 1) }}</span> km/h</span>
+        <span class="threshold-pill threshold-pill-yellow">Kurang <span id="legendWarnRange">{{ number_format($fleetThresholds['warn_min'] ?? 18, 1) }}&ndash;{{ number_format(max(($fleetThresholds['good_min'] ?? 22) - 0.1, ($fleetThresholds['warn_min'] ?? 18)), 1) }}</span> km/h</span>
+        <span class="threshold-pill threshold-pill-red">Under &lt; <span id="legendUnderMax">{{ number_format($fleetThresholds['warn_min'] ?? 18, 1) }}</span> km/h</span>
+        <span class="threshold-pill threshold-pill-bd">BD / Breakdown</span>
     </div>
 </div>
 
-<!-- Date Filter Row -->
-<div class="top-filter-row d-flex justify-content-between align-items-center">
-    <div class="d-flex align-items-center gap-4">
+<!-- Shared Top Filter Row -->
+<div class="top-filter-row d-flex flex-wrap justify-content-between align-items-center gap-3 mt-3">
+    <div class="d-flex flex-wrap align-items-center gap-4">
         <div class="filter-group-date">
             <label>TANGGAL</label>
             <input type="date" id="filterDate" class="date-input" value="{{ date('Y-m-d') }}">
         </div>
         <div class="filter-group-date">
             <label>WAKTU</label>
-            <select id="filterShift" class="shift-select" style="min-width: 180px;">
+            <select id="filterShift" class="shift-select" style="min-width: 195px;">
                 <option value="shift1">Shift 1 (07:00 - 19:00)</option>
                 <option value="shift2">Shift 2 (19:00 - 07:00)</option>
                 <option value="op_malam">Operasional Malam (18:00 - 23:59)</option>
@@ -456,7 +631,7 @@
                 <option value="op_siang">Operasional Siang (12:00 - 18:00)</option>
             </select>
         </div>
-        <div class="filter-group-date">
+        <div class="filter-group-date unit-only-control" style="display: none;">
             <label>PER JAM</label>
             <select id="filterHour" class="shift-select" style="min-width: 120px;">
                 <option value="">Semua Jam</option>
@@ -464,7 +639,21 @@
         </div>
     </div>
 
-    <div class="ms-auto d-flex align-items-center gap-2">
+    <!-- Action Buttons Fleet Mode -->
+    <div class="ms-auto d-flex flex-wrap align-items-center gap-2 fleet-only-control">
+        <button type="button" class="btn btn-primary btn-sm fw-semibold" id="btnOpenFleetSetting">
+            <i class="fas fa-sliders-h me-1"></i> Kelola Settingan Fleet
+        </button>
+        <button type="button" class="btn btn-outline-secondary btn-sm fw-semibold" id="btnOpenThresholdModal">
+            <i class="fas fa-palette me-1"></i> Threshold Warna
+        </button>
+        <button type="button" class="btn btn-success btn-sm fw-semibold" id="btnExportFleet">
+            <i class="fas fa-file-excel me-1"></i> Export Per PC
+        </button>
+    </div>
+
+    <!-- Action Buttons Per Unit Mode -->
+    <div class="ms-auto d-flex flex-wrap align-items-center gap-2 unit-only-control" style="display: none;">
         <span class="records-badge me-2" id="unitCountBadge"><i class="fas fa-database me-1"></i><span>0 unit</span></span>
         <button type="button" class="btn btn-outline-success btn-sm btn-export-selected">
             <i class="fas fa-file-excel me-1"></i> Export Selected
@@ -475,54 +664,538 @@
     </div>
 </div>
 
+<!-- Mode Switch Tabs -->
+<div class="mode-tabs-wrap">
+    <button type="button" class="mode-tab-btn active" id="tabFleetBtn">
+        <i class="fas fa-layer-group me-1"></i> Per PC / Fleet (Settingan Fleet)
+    </button>
+    <button type="button" class="mode-tab-btn" id="tabUnitBtn">
+        <i class="fas fa-truck me-1"></i> Per Unit (Tampilan Eksisting)
+    </button>
+</div>
+
+<!-- ===================== FLEET MODE SECTION ===================== -->
+<div id="fleetSection">
+    <!-- 5 KPI Cards -->
+    <div class="fleet-kpi-grid">
+        <div class="fleet-kpi-card fleet-kpi-total">
+            <div class="fleet-kpi-label">Total PC / Fleet</div>
+            <div class="fleet-kpi-val text-dark" id="kpiTotalPc">0</div>
+            <div class="fleet-kpi-sub" id="kpiRfuBd">0 RFU | 0 BD</div>
+        </div>
+        <div class="fleet-kpi-card fleet-kpi-blue">
+            <div class="fleet-kpi-label" style="color:#1d4ed8;">Bagus (Biru)</div>
+            <div class="fleet-kpi-val text-primary" id="kpiBlueCount">0</div>
+            <div class="fleet-kpi-sub" id="kpiBlueHint">Window 5 jam</div>
+        </div>
+        <div class="fleet-kpi-card fleet-kpi-yellow">
+            <div class="fleet-kpi-label" style="color:#b45309;">Kurang (Kuning)</div>
+            <div class="fleet-kpi-val" style="color:#d97706;" id="kpiYellowCount">0</div>
+            <div class="fleet-kpi-sub">Perlu pemantauan</div>
+        </div>
+        <div class="fleet-kpi-card fleet-kpi-red">
+            <div class="fleet-kpi-label" style="color:#b91c1c;">Under (Merah)</div>
+            <div class="fleet-kpi-val text-danger" id="kpiRedCount">0</div>
+            <div class="fleet-kpi-sub">Prioritas dijaga</div>
+        </div>
+        <div class="fleet-kpi-card fleet-kpi-bd">
+            <div class="fleet-kpi-label">Breakdown (BD)</div>
+            <div class="fleet-kpi-val text-secondary" id="kpiBdCount">0</div>
+            <div class="fleet-kpi-sub">Status unit BD</div>
+        </div>
+    </div>
+
+    <!-- Filter Bar -->
+    <div class="fleet-filter-bar">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <input type="text" id="fleetSearchInput" class="form-control form-control-sm" style="width: 210px;" placeholder="Cari PC / Posisi / No HD...">
+            <select id="fleetPosisiFilter" class="form-select form-select-sm" style="width: 155px;">
+                <option value="">Semua Posisi</option>
+            </select>
+            <select id="fleetStatusFilter" class="form-select form-select-sm" style="width: 145px;">
+                <option value="">Semua Status</option>
+                <option value="RFU">RFU</option>
+                <option value="BD">BD</option>
+                <option value="STANDBY">STANDBY</option>
+            </select>
+            <select id="fleetColorFilter" class="form-select form-select-sm" style="width: 155px;">
+                <option value="">Semua Indikator</option>
+                <option value="good">Bagus (Biru)</option>
+                <option value="warn">Kurang (Kuning)</option>
+                <option value="under">Under (Merah)</option>
+                <option value="bd">BD / Breakdown</option>
+                <option value="nodata">No Data</option>
+            </select>
+            <select id="fleetColorWindow" class="form-select form-select-sm" style="width: 195px;">
+                <option value="5h">Filter Warna: 5 Jam Pertama</option>
+                <option value="3h">Filter Warna: 3 Jam Pertama</option>
+            </select>
+        </div>
+        <div class="text-muted small fw-semibold" id="fleetWindowLabel">-</div>
+    </div>
+
+    <!-- Empty State Banner -->
+    <div class="alert alert-light border d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3" id="fleetEmptyState" style="display: none !important; border-radius: 10px;">
+        <div>
+            <div class="fw-bold text-dark"><i class="fas fa-info-circle text-primary me-1"></i> Belum ada Settingan Fleet untuk tanggal &amp; shift ini</div>
+            <div class="small text-muted">Klik <strong>Kelola Settingan Fleet</strong> untuk upload Excel Settingan Fleet, salin dari shift sebelumnya, atau pilih unit langsung dari database.</div>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm fw-semibold" id="btnEmptyOpenSetting">
+            <i class="fas fa-plus me-1"></i> Input Settingan Fleet
+        </button>
+    </div>
+
+    <!-- Fleet Data Table -->
+    <div class="table-container" style="position: relative;">
+        <div class="skeleton-overlay" id="fleetSkeleton" style="display: none;">
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
+        </div>
+        <div class="table-responsive">
+            <table id="fleetPerformanceTable" class="table table-borderless align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th style="width: 44px;">#</th>
+                        <th>EXCA / PC</th>
+                        <th>POSISI</th>
+                        <th>STATUS</th>
+                        <th>UNIT (AKTIF / TOTAL)</th>
+                        <th>
+                            3 JAM PERTAMA
+                            <div class="text-muted fw-normal" style="font-size: 11px;" id="col3hSub">-</div>
+                        </th>
+                        <th>
+                            5 JAM PERTAMA
+                            <div class="text-muted fw-normal" style="font-size: 11px;" id="col5hSub">-</div>
+                        </th>
+                        <th>AVG SHIFT</th>
+                        <th>MAX SPEED</th>
+                        <th class="text-end">RINCIAN</th>
+                    </tr>
+                </thead>
+                <tbody id="fleetTableBody">
+                    <tr>
+                        <td colspan="10" class="text-center text-muted py-4">Memuat data fleet...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- ===================== EXISTING PER-UNIT SECTION ===================== -->
+<div id="unitSection" style="display: none;">
+    <!-- Summary Cards -->
+    <div class="row mb-4">
+        <div class="col-md-3">
+            <div class="summary-card">
+                <div class="summary-title">TOTAL RECORDS</div>
+                <div class="summary-value" id="cardTotalRecords">0</div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="summary-card">
+                <div class="summary-title">AVG SPEED</div>
+                <div class="summary-value text-primary" id="cardAvgSpeed">0.0 <span style="font-size: 16px;">km/h</span></div>
+                <div class="summary-desc">Rata-rata semua unit</div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="summary-card">
+                <div class="summary-title">MAX SPEED</div>
+                <div class="summary-value text-danger" id="cardMaxSpeed">0.0 <span style="font-size: 16px;">km/h</span></div>
+                <div class="summary-desc">Kecepatan tertinggi</div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="summary-card">
+                <div class="summary-title">DEVICES</div>
+                <div class="summary-value" id="cardDevices">0</div>
+                <div class="summary-desc">Kendaraan aktif</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Data Table -->
+    <div class="table-container" style="position: relative;">
+        <div class="skeleton-overlay" id="tableSkeleton">
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
+        </div>
+
+        <table id="performanceTable" class="table table-borderless">
+            <thead>
+                <tr>
+                    <th style="width: 40px; text-align: center;"><input type="checkbox" id="selectAllRows"></th>
+                    <th style="width: 50px;">#</th>
+                    <th>DEVICE NAME</th>
+                    <th>WAKTU</th>
+                    <th>AVG SPEED</th>
+                    <th>MAX SPEED</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+</div>
+
 <!-- Loading Overlay -->
 <div id="exportLoading">
     <div class="spinner-border" role="status">
         <span class="visually-hidden">Loading...</span>
     </div>
-    <div class="mt-3 fw-bold" style="color: #1e293b;">Generating File...</div>
+    <div class="mt-3 fw-bold" style="color: #1e293b;" id="loadingOverlayText">Generating File...</div>
     <div class="text-muted small mt-1">Please wait, this may take a moment.</div>
 </div>
 
-<!-- Data Table -->
-<div class="table-container" style="position: relative;">
-    <!-- SKELETON LOADER OVERLAY -->
-    <div class="skeleton-overlay" id="tableSkeleton">
-        <div class="skeleton-row"></div>
-        <div class="skeleton-row"></div>
-        <div class="skeleton-row"></div>
-        <div class="skeleton-row"></div>
-        <div class="skeleton-row"></div>
-        <div class="skeleton-row"></div>
-        <div class="skeleton-row"></div>
-        <div class="skeleton-row"></div>
-        <div class="skeleton-row"></div>
-        <div class="skeleton-row"></div>
+<!-- ===================== MODAL 1: DETAIL UNIT PER PC ===================== -->
+<div class="modal fade" id="fleetDetailModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0" id="detailModalTitle">Detail Unit - PC</h5>
+                    <div class="small text-muted" id="detailModalSubtitle">-</div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-3">
+                    <div class="col-md-3"><div class="p-2 border rounded bg-light"><div class="small text-muted fw-semibold">3 JAM PERTAMA</div><div class="fs-5 fw-bold" id="detailAvg3h">-</div></div></div>
+                    <div class="col-md-3"><div class="p-2 border rounded bg-light"><div class="small text-muted fw-semibold">5 JAM PERTAMA</div><div class="fs-5 fw-bold" id="detailAvg5h">-</div></div></div>
+                    <div class="col-md-3"><div class="p-2 border rounded bg-light"><div class="small text-muted fw-semibold">AVG FULL SHIFT</div><div class="fs-5 fw-bold text-primary" id="detailAvgShift">-</div></div></div>
+                    <div class="col-md-3"><div class="p-2 border rounded bg-light"><div class="small text-muted fw-semibold">MAX SPEED SHIFT</div><div class="fs-5 fw-bold text-danger" id="detailMaxShift">-</div></div></div>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover align-middle">
+                        <thead class="table-light">
+                            <tr>
+                                <th>#</th>
+                                <th>KODE UNIT</th>
+                                <th>DEVICE NAME (DB)</th>
+                                <th>LOKASI DB</th>
+                                <th class="text-end">3 JAM</th>
+                                <th class="text-end">5 JAM</th>
+                                <th class="text-end">AVG SHIFT</th>
+                                <th class="text-end">MAX SPEED</th>
+                                <th class="text-center">INDIKATOR 5J</th>
+                            </tr>
+                        </thead>
+                        <tbody id="detailModalBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
     </div>
+</div>
 
-    <table id="performanceTable" class="table table-borderless">
-        <thead>
-            <tr>
-                <th style="width: 40px; text-align: center;"><input type="checkbox" id="selectAllRows"></th>
-                <th style="width: 50px;">#</th>
-                <th>DEVICE NAME</th>
-                <th>WAKTU</th>
-                <th>AVG SPEED</th>
-                <th>MAX SPEED</th>
-            </tr>
-        </thead>
-        <tbody>
-        </tbody>
-    </table>
+<!-- ===================== MODAL 2: KELOLA SETTINGAN FLEET ===================== -->
+<div class="modal fade" id="fleetSettingModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-light">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0"><i class="fas fa-sliders-h text-primary me-2"></i>Kelola Settingan Fleet</h5>
+                    <div class="small text-muted">Target aktif: <strong id="modalTargetLabel">-</strong></div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <!-- Banner Info -->
+                <div class="alert alert-primary py-2 px-3 small mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div>
+                        <i class="fas fa-lightbulb me-1"></i>
+                        <strong>3 Cara Praktis Input Settingan Fleet:</strong> Upload file Excel (<code>.xlsx/.csv</code>), Salin dari tanggal/shift sebelumnya, atau pilih unit langsung dari dropdown database di bawah (tanpa mengetik satu per satu).
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-primary bg-white fw-semibold" id="btnReloadSettingList">
+                        <i class="fas fa-sync-alt me-1"></i> Muat Ulang Daftar
+                    </button>
+                </div>
+
+                <!-- Section A: Upload Excel / Paste Matrix & Salin Shift -->
+                <div class="row g-3 mb-3">
+                    <div class="col-lg-8">
+                        <div class="card border shadow-none h-100">
+                            <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center">
+                                <span class="fw-bold small"><i class="fas fa-file-excel text-success me-1"></i> Import Excel Settingan Fleet (.xlsx / .csv / Copy-Paste)</span>
+                                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" id="btnTogglePasteArea">
+                                    <i class="fas fa-paste me-1"></i> Toggle Copy-Paste Teks Excel
+                                </button>
+                            </div>
+                            <div class="card-body py-2 px-3">
+                                <div class="row g-2 align-items-end">
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-semibold mb-1">Pilih File Excel (.xlsx, .xls, .csv)</label>
+                                        <input type="file" class="form-control form-control-sm" id="fleetExcelFile" accept=".xlsx,.xls,.csv,.txt">
+                                    </div>
+                                    <div class="col-md-6 d-flex gap-2">
+                                        <button type="button" class="btn btn-outline-primary btn-sm fw-semibold" id="btnPreviewImport">
+                                            <i class="fas fa-eye me-1"></i> Preview Hasil Baca
+                                        </button>
+                                        <button type="button" class="btn btn-success btn-sm fw-semibold" id="btnCommitImport">
+                                            <i class="fas fa-file-import me-1"></i> Import &amp; Simpan Semua
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="mt-2" id="pasteMatrixWrap" style="display: none;">
+                                    <label class="form-label small text-muted mb-1">Atau tempel blok tabel Settingan Fleet dari Excel / WhatsApp:</label>
+                                    <textarea class="form-control form-control-sm" id="fleetImportRawText" rows="4" placeholder="Tempel baris EXCA / POSISI / STATUS / 1..13 di sini..."></textarea>
+                                </div>
+                                <!-- Preview Results -->
+                                <div class="mt-2" id="importPreviewBox" style="display: none;">
+                                    <div class="border rounded bg-light p-2">
+                                        <div class="d-flex justify-content-between align-items-center mb-1">
+                                            <span class="small fw-bold text-primary" id="importPreviewSummary">Hasil Preview</span>
+                                            <button type="button" class="btn-close btn-sm" id="btnClosePreview" aria-label="Close"></button>
+                                        </div>
+                                        <div class="table-responsive" style="max-height: 175px;">
+                                            <table class="table table-sm table-bordered bg-white mb-0 small">
+                                                <thead class="table-light">
+                                                    <tr>
+                                                        <th>EXCA / PC</th>
+                                                        <th>POSISI</th>
+                                                        <th>STATUS</th>
+                                                        <th>UNIT COCOK</th>
+                                                        <th>DAFTAR UNIT TERBACA</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody id="importPreviewBody"></tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-4">
+                        <div class="card border shadow-none h-100">
+                            <div class="card-header bg-white py-2 fw-bold small">
+                                <i class="fas fa-copy text-primary me-1"></i> Salin dari Tanggal / Shift Lain
+                            </div>
+                            <div class="card-body py-2 px-3 d-flex flex-column justify-content-between">
+                                <div>
+                                    <div class="mb-2">
+                                        <label class="form-label small fw-semibold mb-1">Tanggal Sumber</label>
+                                        <input type="date" class="form-control form-control-sm" id="copySourceDate" value="{{ date('Y-m-d', strtotime('-1 day')) }}">
+                                    </div>
+                                    <div class="mb-2">
+                                        <label class="form-label small fw-semibold mb-1">Shift Sumber</label>
+                                        <select class="form-select form-select-sm" id="copySourceShift">
+                                            <option value="shift1">Shift 1 (07:00 - 19:00)</option>
+                                            <option value="shift2">Shift 2 (19:00 - 07:00)</option>
+                                            <option value="op_malam">Operasional Malam</option>
+                                            <option value="op_dini_hari">Operasional Dini Hari</option>
+                                            <option value="op_pagi">Operasional Pagi</option>
+                                            <option value="op_siang">Operasional Siang</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <button type="button" class="btn btn-outline-dark btn-sm fw-semibold w-100" id="btnCopyFleet">
+                                    <i class="fas fa-clone me-1"></i> Salin ke Tanggal &amp; Shift Ini
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section B: Tambah / Edit 1 PC dengan Tiered Database Unit Picker -->
+                <div class="card border shadow-none mb-3">
+                    <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center">
+                        <span class="fw-bold small" id="singleFormTitle"><i class="fas fa-plus-circle text-primary me-1"></i> Tambah / Edit 1 PC</span>
+                        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" id="btnResetFleetForm">Reset Form</button>
+                    </div>
+                    <div class="card-body py-3">
+                        <input type="hidden" id="fleetEditId" value="">
+                        <div class="row g-2 mb-3">
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold mb-1">EXCA / PC <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control form-control-sm" id="fleetInputPcCode" placeholder="Contoh: PC 01, PC 2101, EXCA 2005">
+                            </div>
+                            <div class="col-md-5">
+                                <label class="form-label small fw-bold mb-1">POSISI (Area / Pit / Front / Disposal)</label>
+                                <input type="text" class="form-control form-control-sm" id="fleetInputPosisi" list="posisiSuggestionsList" placeholder="Pilih saran atau ketik bebas, misal: F1, C2, LOW WALL C2">
+                                <datalist id="posisiSuggestionsList">
+                                    @foreach($posisiSuggestions ?? [] as $pos)
+                                        <option value="{{ $pos }}">
+                                    @endforeach
+                                </datalist>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold mb-1">STATUS <span class="text-danger">*</span></label>
+                                <select class="form-select form-select-sm" id="fleetInputStatus">
+                                    <option value="RFU" selected>RFU (Ready For Use)</option>
+                                    <option value="BD">BD (Breakdown)</option>
+                                    <option value="STANDBY">STANDBY</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Tiered Database Unit Picker -->
+                        <div class="unit-picker-panel mb-2">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                <div class="small fw-bold text-dark">
+                                    <i class="fas fa-database text-primary me-1"></i> Pilih Unit Hauler dari Database (Pilih Grup -> Klik Unit)
+                                </div>
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="badge bg-light text-dark border" id="pickerMatchCount">0 unit tampil</span>
+                                    <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" id="btnPickerSelectFiltered">Pilih Hasil</button>
+                                    <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" id="btnPickerClearAll">Kosongkan Pilihan</button>
+                                </div>
+                            </div>
+
+                            <!-- Tiered Filter Dropdowns -->
+                            <div class="row g-2 mb-2">
+                                <div class="col-md-3">
+                                    <label class="form-label small text-muted fw-semibold mb-0">1. Grup Unit</label>
+                                    <select class="form-select form-select-sm" id="pickerGroupFilter">
+                                        <option value="HAULER" selected>Semua Hauler (HD &amp; DT)</option>
+                                        <option value="">ALL GPE (Semua Grup)</option>
+                                        @foreach($fleetGroupOptions ?? [] as $grp)
+                                            <option value="{{ $grp }}">{{ $grp }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label small text-muted fw-semibold mb-0">2. Location DB</label>
+                                    <select class="form-select form-select-sm" id="pickerLocationFilter">
+                                        <option value="">Semua Location DB</option>
+                                        @foreach($locations as $loc)
+                                            <option value="{{ $loc }}">{{ $loc }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label small text-muted fw-semibold mb-0">3. Series</label>
+                                    <select class="form-select form-select-sm" id="pickerSeriesFilter">
+                                        <option value="">Semua Series</option>
+                                        @foreach($seriesList as $ser)
+                                            <option value="{{ $ser }}">{{ $ser }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label small text-muted fw-semibold mb-0">4. Cari Nomor / Nama</label>
+                                    <input type="text" class="form-control form-control-sm" id="pickerSearchInput" placeholder="Ketik 705, DT-12, HD...">
+                                </div>
+                            </div>
+
+                            <!-- Interactive Clickable Grid -->
+                            <div class="unit-picker-grid mb-2" id="dbUnitPickerGrid"></div>
+
+                            <!-- Selected Chips & Optional Quick Text Sync -->
+                            <div class="row g-2 align-items-start">
+                                <div class="col-md-8">
+                                    <label class="form-label small fw-semibold mb-1">Unit Terpilih (<span id="selectedUnitCount">0</span> unit):</label>
+                                    <div class="selected-chips-wrap" id="selectedUnitChips">
+                                        <span class="text-muted small">Belum ada unit dipilih. Klik unit di kotak atas.</span>
+                                    </div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-semibold mb-1">Atau Tambah Cepat via Teks</label>
+                                    <input type="text" class="form-control form-control-sm" id="fleetInputHdCodes" placeholder="GPE-HD-705, 805, DT-1227">
+                                    <div class="form-text" style="font-size: 11px;">Otomatis tersinkron dengan pilihan chip di kiri.</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="d-flex justify-content-end mt-2">
+                            <button type="button" class="btn btn-primary btn-sm fw-semibold px-4" id="btnSaveSingleFleet">
+                                <i class="fas fa-save me-1"></i> Simpan PC &amp; Daftar Unit
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section C: Existing Fleet Settings List -->
+                <div class="card border shadow-none">
+                    <div class="card-header bg-white py-2 fw-bold small">
+                        <i class="fas fa-list me-1 text-primary"></i> Daftar Settingan Fleet Tersimpan (<span id="savedFleetCount">0</span> PC)
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0 small">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>EXCA / PC</th>
+                                    <th>POSISI</th>
+                                    <th>STATUS</th>
+                                    <th>UNIT HAULER &rarr; DATABASE</th>
+                                    <th class="text-end" style="width: 120px;">AKSI</th>
+                                </tr>
+                            </thead>
+                            <tbody id="fleetSettingsListBody">
+                                <tr><td colspan="5" class="text-center text-muted py-3">Memuat daftar...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===================== MODAL 3: THRESHOLD WARNA ===================== -->
+<div class="modal fade" id="thresholdModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold"><i class="fas fa-palette text-primary me-2"></i>Pengaturan Threshold Warna</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-primary">Batas Minimal BAGUS / Biru (km/h)</label>
+                    <input type="number" step="0.1" min="0" max="150" class="form-control form-control-sm" id="inputGoodMin" value="{{ $fleetThresholds['good_min'] ?? 22 }}">
+                    <div class="form-text">Avg speed &ge; nilai ini ditandai Biru (Bagus).</div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold" style="color:#b45309;">Batas Minimal KURANG / Kuning (km/h)</label>
+                    <input type="number" step="0.1" min="0" max="150" class="form-control form-control-sm" id="inputWarnMin" value="{{ $fleetThresholds['warn_min'] ?? 18 }}">
+                    <div class="form-text">Nilai antara Kuning dan Biru = Kuning (Kurang). Di bawah nilai ini = Merah (Under).</div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Batal</button>
+                <button type="button" class="btn btn-primary btn-sm fw-semibold" id="btnSaveThreshold">Simpan Threshold</button>
+            </div>
+        </div>
+    </div>
 </div>
 
 @endsection
 
 @section('scripts')
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script>
 $(document).ready(function() {
+    const FLEET_DEVICES = @json($fleetDevices ?? []);
+    const CSRF_TOKEN = $('meta[name="csrf-token"]').attr('content') || '{{ csrf_token() }}';
+
+    let activeMode = 'fleet';
+    let unitTableInitialized = false;
     let table;
     let debounceTimer;
+    let fleetRowsCache = [];
+    let fleetMetaCache = {};
+    let fleetSettingsCache = [];
+    let selectedDbDeviceMap = new Map();
+    let selectedManualCodes = [];
+
+    function escapeHtml(val) {
+        if (val === null || val === undefined) return '';
+        return String(val)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
 
     function getSelectedDevices() {
         let selected = [];
@@ -644,20 +1317,24 @@ $(document).ready(function() {
                 infoEmpty: "Showing 0 to 0 of 0 entries",
             }
         });
+
+        table.on('draw', function() {
+            $('#selectAllRows').prop('checked', false);
+        });
+        unitTableInitialized = true;
     }
 
     function triggerReload() {
         clearTimeout(debounceTimer);
         debounceTimer = setTimeout(function() {
-            if(table) {
+            if (activeMode === 'fleet') {
+                loadFleetData();
+            } else if (table) {
                 $('#tableSkeleton').css('display', 'flex');
                 table.ajax.reload(null, false);
             }
         }, 300);
     }
-
-    // Initialize Table
-    initTable();
 
     // ---- Sidebar Logic ----
     $('.tree-parent').on('click', function(e) {
@@ -891,16 +1568,13 @@ $(document).ready(function() {
         }
     });
 
-    table.on('draw', function() {
-        $('#selectAllRows').prop('checked', false);
-    });
-
-    // ---- Export ----
+    // ---- Export Per Unit ----
     function doExport(exportType) {
+        $('#loadingOverlayText').text('Generating File...');
         $('#exportLoading').css('display', 'flex');
         
         let formData = {
-            _token: '{{ csrf_token() }}',
+            _token: CSRF_TOKEN,
             export_type: exportType,
             location: $('#locationFilter').val(),
             series: $('#seriesFilter').val(),
@@ -950,6 +1624,753 @@ $(document).ready(function() {
 
     $('.btn-export-selected').click(function() { doExport('selected'); });
     $('.btn-export-all').click(function() { doExport('all'); });
+
+    // =========================================================================
+    // FLEET SPEED PERFORMANCE MODE & TIERED DATABASE UNIT PICKER
+    // =========================================================================
+    function switchMode(mode) {
+        activeMode = mode;
+        if (mode === 'fleet') {
+            $('#tabFleetBtn').addClass('active');
+            $('#tabUnitBtn').removeClass('active');
+            $('#fleetSection').show();
+            $('#unitSection').hide();
+            $('.fleet-only-control').show();
+            $('.unit-only-control').hide();
+            loadFleetData();
+        } else {
+            $('#tabUnitBtn').addClass('active');
+            $('#tabFleetBtn').removeClass('active');
+            $('#fleetSection').hide();
+            $('#unitSection').show();
+            $('.fleet-only-control').hide();
+            $('.unit-only-control').show();
+            if (!unitTableInitialized) {
+                initTable();
+            } else if (table) {
+                $('#tableSkeleton').css('display', 'flex');
+                table.ajax.reload(null, false);
+            }
+        }
+    }
+
+    $('#tabFleetBtn').on('click', function() { switchMode('fleet'); });
+    $('#tabUnitBtn').on('click', function() { switchMode('unit'); });
+
+    function getShiftLabel(shiftVal) {
+        return $('#filterShift option[value="' + shiftVal + '"]').text() || shiftVal;
+    }
+
+    function renderSpeedCell(avg, statusObj, progressText) {
+        const badgeClass = statusObj && statusObj.badge ? statusObj.badge : 'badge-fleet-nodata';
+        const label = statusObj && statusObj.label ? statusObj.label : 'No Data';
+        const speedText = (avg !== null && avg !== undefined) ? Number(avg).toFixed(1) : '-';
+        const prog = progressText ? `<span class="text-muted ms-1" style="font-size:10px;">(${escapeHtml(progressText)})</span>` : '';
+        return `<span class="fw-bold text-dark me-1">${escapeHtml(speedText)}</span><span class="${escapeHtml(badgeClass)}">${escapeHtml(label)}</span>${prog}`;
+    }
+
+    function renderFleetStatusBadge(st) {
+        const up = String(st || 'RFU').toUpperCase();
+        if (up === 'BD') return '<span class="status-chip-bd">BD</span>';
+        if (up === 'STANDBY') return '<span class="status-chip-standby">STANDBY</span>';
+        return '<span class="status-chip-rfu">RFU</span>';
+    }
+
+    async function loadFleetData() {
+        $('#fleetSkeleton').css('display', 'flex');
+        try {
+            const resp = await $.ajax({
+                url: "{{ route('frontend.speed-performance.fleet-data') }}",
+                type: 'GET',
+                data: {
+                    date: $('#filterDate').val(),
+                    shift: $('#filterShift').val(),
+                    posisi: $('#fleetPosisiFilter').val(),
+                    fleet_status: $('#fleetStatusFilter').val(),
+                    color: $('#fleetColorFilter').val(),
+                    color_window: $('#fleetColorWindow').val(),
+                    search: $('#fleetSearchInput').val(),
+                    location: $('#locationFilter').val(),
+                    series: $('#seriesFilter').val(),
+                    device_ids: getSelectedDevices()
+                }
+            });
+
+            fleetRowsCache = resp.data || [];
+            fleetMetaCache = resp.meta || {};
+            const summary = resp.summary || {};
+            const thresholds = resp.thresholds || { good_min: 22, warn_min: 18 };
+            const positions = resp.positions || [];
+
+            // Update Legend & Threshold Modal values
+            const gMin = Number(thresholds.good_min || 22);
+            const wMin = Number(thresholds.warn_min || 18);
+            const wMax = Math.max(gMin - 0.1, wMin);
+            $('#legendGoodMin').text(gMin.toFixed(1));
+            $('#legendWarnRange').text(wMin.toFixed(1) + '–' + wMax.toFixed(1));
+            $('#legendUnderMax').text(wMin.toFixed(1));
+            $('#inputGoodMin').val(gMin);
+            $('#inputWarnMin').val(wMin);
+
+            // Populate Position dropdown preserving selection
+            const curPos = $('#fleetPosisiFilter').val();
+            const $posSel = $('#fleetPosisiFilter');
+            $posSel.empty().append('<option value="">Semua Posisi</option>');
+            positions.forEach(p => {
+                $posSel.append(`<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`);
+            });
+            if (curPos && positions.includes(curPos)) {
+                $posSel.val(curPos);
+            }
+
+            // Update KPI Cards based on selected Color Window (3h or 5h)
+            const cw = $('#fleetColorWindow').val();
+            $('#kpiTotalPc').text(summary.total_pc ?? 0);
+            $('#kpiRfuBd').text(`${summary.rfu_count ?? 0} RFU | ${summary.bd_count ?? 0} BD`);
+            if (cw === '3h') {
+                $('#kpiBlueCount').text(summary.blue_3h ?? 0);
+                $('#kpiYellowCount').text(summary.yellow_3h ?? 0);
+                $('#kpiRedCount').text(summary.red_3h ?? 0);
+                $('#kpiBlueHint').text(`Window 3 jam (${fleetMetaCache.w3_label || '-'})`);
+            } else {
+                $('#kpiBlueCount').text(summary.blue_5h ?? 0);
+                $('#kpiYellowCount').text(summary.yellow_5h ?? 0);
+                $('#kpiRedCount').text(summary.red_5h ?? 0);
+                $('#kpiBlueHint').text(`Window 5 jam (${fleetMetaCache.w5_label || '-'})`);
+            }
+            $('#kpiBdCount').text(summary.bd_count ?? 0);
+
+            $('#col3hSub').text(fleetMetaCache.w3_label || '-');
+            $('#col5hSub').text(fleetMetaCache.w5_label || '-');
+            $('#fleetWindowLabel').text(`${String(fleetMetaCache.shift_label || '-').toUpperCase()} | 3J: ${fleetMetaCache.w3_label || '-'} | 5J: ${fleetMetaCache.w5_label || '-'}`);
+
+            // Toggle empty banner
+            if (!fleetMetaCache.has_settings) {
+                $('#fleetEmptyState').attr('style', 'border-radius: 10px; display: flex !important;');
+            } else {
+                $('#fleetEmptyState').attr('style', 'border-radius: 10px; display: none !important;');
+            }
+
+            // Render Table Body
+            const $tbody = $('#fleetTableBody');
+            $tbody.empty();
+
+            if (fleetRowsCache.length === 0) {
+                $tbody.append('<tr><td colspan="10" class="text-center text-muted py-4">Tidak ada data fleet yang cocok dengan filter saat ini.</td></tr>');
+                return;
+            }
+
+            fleetRowsCache.forEach((row, idx) => {
+                const unmatchedCount = Math.max((row.total_hd || 0) - (row.matched_hd || 0), 0);
+                const unmatchedBadge = unmatchedCount > 0
+                    ? `<span class="badge bg-warning text-dark ms-1" style="font-size:10px;">${unmatchedCount} unmatched</span>`
+                    : '';
+                const avgShiftTxt = (row.avg_shift !== null && row.avg_shift !== undefined) ? `${Number(row.avg_shift).toFixed(1)} km/h` : '-';
+                const maxSpeedTxt = (row.max_speed !== null && row.max_speed !== undefined) ? `${Number(row.max_speed).toFixed(1)} km/h` : '-';
+
+                $tbody.append(`
+                    <tr>
+                        <td class="text-muted fw-semibold">${idx + 1}</td>
+                        <td>
+                            <div class="fw-bold text-dark" style="font-size: 13px;">${escapeHtml(row.pc_code)}</div>
+                            <div class="text-muted text-truncate" style="font-size: 11px; max-width: 240px;" title="${escapeHtml(row.hd_list_label)}">${escapeHtml(row.hd_list_label || '0 unit')}</div>
+                        </td>
+                        <td><span class="fw-semibold text-dark">${escapeHtml(row.posisi || '-')}</span></td>
+                        <td>${renderFleetStatusBadge(row.status)}</td>
+                        <td>
+                            <span class="fw-bold text-dark">${row.active_hd ?? 0}</span> / ${row.total_hd ?? 0} unit
+                            ${unmatchedBadge}
+                        </td>
+                        <td>${renderSpeedCell(row.avg_3h, row.status_3h, '')}</td>
+                        <td>${renderSpeedCell(row.avg_5h, row.status_5h, '')}</td>
+                        <td><span class="fw-bold text-primary">${escapeHtml(avgShiftTxt)}</span></td>
+                        <td><span class="fw-bold text-danger">${escapeHtml(maxSpeedTxt)}</span></td>
+                        <td class="text-end">
+                            <button type="button" class="btn btn-outline-primary btn-sm py-1 px-2 btn-open-detail" data-pc-idx="${idx}">
+                                <i class="fas fa-list-ul me-1"></i> Detail Unit
+                            </button>
+                        </td>
+                    </tr>
+                `);
+            });
+        } catch (err) {
+            console.error('Error loading fleet data:', err);
+            $('#fleetTableBody').html('<tr><td colspan="10" class="text-center text-danger py-4">Gagal memuat data fleet. Coba muat ulang halaman.</td></tr>');
+        } finally {
+            $('#fleetSkeleton').hide();
+        }
+    }
+
+    // Fleet filter triggers
+    $('#fleetSearchInput').on('input', function() {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(loadFleetData, 300);
+    });
+    $('#fleetPosisiFilter, #fleetStatusFilter, #fleetColorFilter, #fleetColorWindow').on('change', function() {
+        loadFleetData();
+    });
+
+    // ---- Modal 1: Detail Unit Per PC ----
+    $('#fleetTableBody').on('click', '.btn-open-detail', function() {
+        const idx = parseInt($(this).data('pc-idx'), 10);
+        const row = fleetRowsCache[idx];
+        if (!row) return;
+
+        $('#detailModalTitle').text(`Detail Unit — ${row.pc_code}`);
+        $('#detailModalSubtitle').text(`Posisi: ${row.posisi || '-'} | Status: ${row.status} | Shift: ${fleetMetaCache.shift_label || '-'}`);
+        $('#detailAvg3h').text(row.avg_3h !== null && row.avg_3h !== undefined ? `${Number(row.avg_3h).toFixed(1)} km/h` : '-');
+        $('#detailAvg5h').text(row.avg_5h !== null && row.avg_5h !== undefined ? `${Number(row.avg_5h).toFixed(1)} km/h` : '-');
+        $('#detailAvgShift').text(row.avg_shift !== null && row.avg_shift !== undefined ? `${Number(row.avg_shift).toFixed(1)} km/h` : '-');
+        $('#detailMaxShift').text(row.max_speed !== null && row.max_speed !== undefined ? `${Number(row.max_speed).toFixed(1)} km/h` : '-');
+
+        const $body = $('#detailModalBody');
+        $body.empty();
+        const details = row.hd_details || [];
+        if (details.length === 0) {
+            $body.append('<tr><td colspan="9" class="text-center text-muted py-3">Tidak ada unit pada fleet ini.</td></tr>');
+        } else {
+            details.forEach((hd, i) => {
+                const badgeCls = hd.status_5h && hd.status_5h.badge ? hd.status_5h.badge : 'badge-fleet-nodata';
+                const badgeLbl = hd.status_5h && hd.status_5h.label ? hd.status_5h.label : 'No Data';
+                const dbNameHtml = hd.matched
+                    ? `<span class="fw-semibold text-dark">${escapeHtml(hd.device_name)}</span> <span class="text-muted">(#${escapeHtml(hd.device_id)})</span>`
+                    : `<span class="badge bg-warning text-dark">Tidak ditemukan di DB</span>`;
+
+                $body.append(`
+                    <tr>
+                        <td>${i + 1}</td>
+                        <td class="fw-bold">${escapeHtml(hd.hd_code)}</td>
+                        <td>${dbNameHtml}</td>
+                        <td>${escapeHtml(hd.unit_location || '-')}</td>
+                        <td class="text-end fw-semibold">${hd.avg_3h !== null ? Number(hd.avg_3h).toFixed(1) : '-'}</td>
+                        <td class="text-end fw-semibold">${hd.avg_5h !== null ? Number(hd.avg_5h).toFixed(1) : '-'}</td>
+                        <td class="text-end fw-bold text-primary">${hd.avg_shift !== null ? Number(hd.avg_shift).toFixed(1) : '-'}</td>
+                        <td class="text-end fw-bold text-danger">${hd.max_speed !== null ? Number(hd.max_speed).toFixed(1) : '-'}</td>
+                        <td class="text-center"><span class="${escapeHtml(badgeCls)}">${escapeHtml(badgeLbl)}</span></td>
+                    </tr>
+                `);
+            });
+        }
+
+        new bootstrap.Modal(document.getElementById('fleetDetailModal')).show();
+    });
+
+    // ---- Modal 3: Threshold Warna ----
+    $('#btnOpenThresholdModal').on('click', function() {
+        new bootstrap.Modal(document.getElementById('thresholdModal')).show();
+    });
+
+    $('#btnSaveThreshold').on('click', async function() {
+        const $btn = $(this);
+        $btn.prop('disabled', true);
+        try {
+            const resp = await $.ajax({
+                url: "{{ route('frontend.speed-performance.fleet-thresholds.save') }}",
+                type: 'POST',
+                headers: { 'X-CSRF-TOKEN': CSRF_TOKEN },
+                data: {
+                    good_min: $('#inputGoodMin').val(),
+                    warn_min: $('#inputWarnMin').val()
+                }
+            });
+            bootstrap.Modal.getInstance(document.getElementById('thresholdModal'))?.hide();
+            loadFleetData();
+            alert(resp.message || 'Threshold berhasil diperbarui.');
+        } catch (err) {
+            alert(err.responseJSON?.message || 'Gagal menyimpan threshold.');
+        } finally {
+            $btn.prop('disabled', false);
+        }
+    });
+
+    // ---- Export Per PC ----
+    $('#btnExportFleet').on('click', function() {
+        $('#loadingOverlayText').text('Generating Fleet Report...');
+        $('#exportLoading').css('display', 'flex');
+
+        const form = $('<form>', {
+            action: "{{ route('frontend.speed-performance.fleet-export') }}",
+            method: 'POST'
+        });
+        const payload = {
+            _token: CSRF_TOKEN,
+            date: $('#filterDate').val(),
+            shift: $('#filterShift').val(),
+            fleet_status: $('#fleetStatusFilter').val(),
+            posisi: $('#fleetPosisiFilter').val(),
+            color: $('#fleetColorFilter').val(),
+            color_window: $('#fleetColorWindow').val(),
+            search: $('#fleetSearchInput').val(),
+            location: $('#locationFilter').val(),
+            series: $('#seriesFilter').val(),
+            device_ids: getSelectedDevices().join(',')
+        };
+        $.each(payload, function(k, v) {
+            $('<input>').attr({ type: 'hidden', name: k, value: v }).appendTo(form);
+        });
+        form.appendTo('body').submit();
+        setTimeout(() => {
+            $('#exportLoading').hide();
+            form.remove();
+        }, 1800);
+    });
+
+    // =========================================================================
+    // MODAL 2: KELOLA SETTINGAN FLEET + TIERED DATABASE UNIT PICKER + EXCEL IMPORT
+    // =========================================================================
+    function getFilteredPickerDevices() {
+        const grp = $('#pickerGroupFilter').val();
+        const loc = ($('#pickerLocationFilter').val() || '').trim().toUpperCase();
+        const ser = ($('#pickerSeriesFilter').val() || '').trim().toUpperCase();
+        const q = ($('#pickerSearchInput').val() || '').trim().toLowerCase();
+
+        return FLEET_DEVICES.filter(dev => {
+            if (grp === 'HAULER') {
+                if (dev.group_label !== 'HD - GPE' && dev.group_label !== 'DT - GPE') return false;
+            } else if (grp) {
+                if (dev.group_label !== grp) return false;
+            }
+            if (loc && !String(dev.location || '').toUpperCase().includes(loc)) return false;
+            if (ser) {
+                const devSer = String(dev.series || '').toUpperCase();
+                if (ser === 'VOLVO' || ser === 'DT VOLVO') {
+                    if (!devSer.includes('VOLVO') && !devSer.includes('FMX')) return false;
+                } else if (!devSer.includes(ser)) {
+                    return false;
+                }
+            }
+            if (q) {
+                const hay = `${dev.device_name || ''} ${dev.unit_code || ''} ${dev.device_id || ''}`.toLowerCase();
+                if (!hay.includes(q)) return false;
+            }
+            return true;
+        });
+    }
+
+    function renderUnitPickerGrid() {
+        const items = getFilteredPickerDevices();
+        $('#pickerMatchCount').text(`${items.length} unit tampil`);
+        const $grid = $('#dbUnitPickerGrid');
+        $grid.empty();
+
+        if (items.length === 0) {
+            $grid.append('<div class="text-muted small p-2">Tidak ada unit yang cocok di filter database ini.</div>');
+            return;
+        }
+
+        const displayItems = items.slice(0, 250);
+        displayItems.forEach(dev => {
+            const devId = String(dev.device_id);
+            const isSel = selectedDbDeviceMap.has(devId);
+            const shortCode = dev.unit_code || dev.device_name;
+            $grid.append(`
+                <div class="unit-picker-item ${isSel ? 'selected' : ''}" data-device-id="${escapeHtml(devId)}">
+                    <div class="text-truncate">
+                        <div class="fw-bold text-truncate">${escapeHtml(dev.device_name || shortCode)}</div>
+                        <div class="text-muted text-truncate" style="font-size:10px;">${escapeHtml(dev.location || '-')} &bull; ${escapeHtml(dev.series || dev.group_label || '-')}</div>
+                    </div>
+                    <i class="fas ${isSel ? 'fa-check-circle text-primary' : 'fa-plus-circle text-secondary'}"></i>
+                </div>
+            `);
+        });
+    }
+
+    function syncSelectedUnitsUI(skipTextSync = false) {
+        const chips = [];
+        const codes = [];
+
+        selectedDbDeviceMap.forEach((dev, devId) => {
+            const code = dev.device_name || dev.unit_code || devId;
+            codes.push(code);
+            chips.push(`
+                <span class="selected-chip">
+                    <span>${escapeHtml(code)}</span>
+                    <button type="button" class="btn-remove-db-unit" data-device-id="${escapeHtml(devId)}" title="Hapus">&times;</button>
+                </span>
+            `);
+        });
+
+        selectedManualCodes.forEach((rawCode, idx) => {
+            codes.push(rawCode);
+            chips.push(`
+                <span class="selected-chip" style="background:#475569;">
+                    <span>${escapeHtml(rawCode)}</span>
+                    <button type="button" class="btn-remove-manual-unit" data-manual-idx="${idx}" title="Hapus">&times;</button>
+                </span>
+            `);
+        });
+
+        $('#selectedUnitCount').text(codes.length);
+        const $wrap = $('#selectedUnitChips');
+        if (chips.length === 0) {
+            $wrap.html('<span class="text-muted small">Belum ada unit dipilih. Klik unit di kotak atas.</span>');
+        } else {
+            $wrap.html(chips.join(''));
+        }
+
+        if (!skipTextSync) {
+            $('#fleetInputHdCodes').val(codes.join(', '));
+        }
+
+        renderUnitPickerGrid();
+    }
+
+    function resetSingleFleetForm() {
+        $('#fleetEditId').val('');
+        $('#fleetInputPcCode').val('');
+        $('#fleetInputPosisi').val('');
+        $('#fleetInputStatus').val('RFU');
+        $('#singleFormTitle').html('<i class="fas fa-plus-circle text-primary me-1"></i> Tambah / Edit 1 PC');
+        selectedDbDeviceMap.clear();
+        selectedManualCodes = [];
+        syncSelectedUnitsUI();
+    }
+
+    $('#pickerGroupFilter, #pickerLocationFilter, #pickerSeriesFilter').on('change', renderUnitPickerGrid);
+    $('#pickerSearchInput').on('input', renderUnitPickerGrid);
+
+    $('#dbUnitPickerGrid').on('click', '.unit-picker-item', function() {
+        const devId = String($(this).data('device-id'));
+        if (selectedDbDeviceMap.has(devId)) {
+            selectedDbDeviceMap.delete(devId);
+        } else {
+            const found = FLEET_DEVICES.find(d => String(d.device_id) === devId);
+            if (found) selectedDbDeviceMap.set(devId, found);
+        }
+        syncSelectedUnitsUI();
+    });
+
+    $('#selectedUnitChips').on('click', '.btn-remove-db-unit', function() {
+        selectedDbDeviceMap.delete(String($(this).data('device-id')));
+        syncSelectedUnitsUI();
+    });
+
+    $('#selectedUnitChips').on('click', '.btn-remove-manual-unit', function() {
+        const idx = parseInt($(this).data('manual-idx'), 10);
+        selectedManualCodes.splice(idx, 1);
+        syncSelectedUnitsUI();
+    });
+
+    $('#btnPickerSelectFiltered').on('click', function() {
+        getFilteredPickerDevices().slice(0, 60).forEach(dev => {
+            selectedDbDeviceMap.set(String(dev.device_id), dev);
+        });
+        syncSelectedUnitsUI();
+    });
+
+    $('#btnPickerClearAll').on('click', function() {
+        selectedDbDeviceMap.clear();
+        selectedManualCodes = [];
+        syncSelectedUnitsUI();
+    });
+
+    // Bidirectional sync if user manually types/pastes unit list in quick input
+    $('#fleetInputHdCodes').on('change', function() {
+        const rawText = $(this).val() || '';
+        const tokens = rawText.split(/[,;\n\t]+/).map(t => t.trim()).filter(Boolean);
+        selectedDbDeviceMap.clear();
+        selectedManualCodes = [];
+
+        tokens.forEach(tok => {
+            const up = tok.toUpperCase();
+            const alnum = up.replace(/[^A-Z0-9]/g, '');
+            const matched = FLEET_DEVICES.find(d => {
+                const dn = String(d.device_name || '').toUpperCase();
+                const uc = String(d.unit_code || '').toUpperCase();
+                return dn === up || uc === up || dn.replace(/[^A-Z0-9]/g, '') === alnum || uc.endsWith('-' + up) || dn.endsWith('-' + up);
+            });
+            if (matched) {
+                selectedDbDeviceMap.set(String(matched.device_id), matched);
+            } else {
+                selectedManualCodes.push(up);
+            }
+        });
+        syncSelectedUnitsUI(true);
+    });
+
+    async function loadSavedFleetSettings() {
+        const date = $('#filterDate').val();
+        const shift = $('#filterShift').val();
+        $('#modalTargetLabel').text(`${date} — ${getShiftLabel(shift)}`);
+        $('#fleetSettingsListBody').html('<tr><td colspan="5" class="text-center text-muted py-3">Memuat daftar...</td></tr>');
+
+        try {
+            const resp = await $.ajax({
+                url: "{{ route('frontend.speed-performance.fleet-settings.list') }}",
+                type: 'GET',
+                data: { date, shift }
+            });
+            fleetSettingsCache = resp.data || [];
+            $('#savedFleetCount').text(fleetSettingsCache.length);
+
+            const $tbody = $('#fleetSettingsListBody');
+            $tbody.empty();
+            if (fleetSettingsCache.length === 0) {
+                $tbody.append('<tr><td colspan="5" class="text-center text-muted py-3">Belum ada Settingan Fleet pada tanggal &amp; shift ini.</td></tr>');
+                return;
+            }
+
+            fleetSettingsCache.forEach((f, idx) => {
+                const total = (f.units || []).length;
+                const matched = (f.units || []).filter(u => u.matched).length;
+                const matchBadge = matched === total
+                    ? `<span class="badge bg-success">${matched}/${total} cocok</span>`
+                    : `<span class="badge bg-warning text-dark">${matched}/${total} cocok</span>`;
+
+                $tbody.append(`
+                    <tr>
+                        <td class="fw-bold">${escapeHtml(f.pc_code)}</td>
+                        <td>${escapeHtml(f.posisi || '-')}</td>
+                        <td>${renderFleetStatusBadge(f.status)}</td>
+                        <td>
+                            <div class="mb-1">${matchBadge}</div>
+                            <div class="text-muted text-truncate" style="max-width: 340px;" title="${escapeHtml(f.hd_codes_text)}">${escapeHtml(f.hd_codes_text || '-')}</div>
+                        </td>
+                        <td class="text-end">
+                            <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 btn-edit-fleet" data-idx="${idx}" title="Edit"><i class="fas fa-edit"></i></button>
+                            <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 btn-delete-fleet" data-id="${f.id}" data-pc="${escapeHtml(f.pc_code)}" title="Hapus"><i class="fas fa-trash"></i></button>
+                        </td>
+                    </tr>
+                `);
+            });
+        } catch (err) {
+            $('#fleetSettingsListBody').html('<tr><td colspan="5" class="text-center text-danger py-3">Gagal memuat daftar Settingan Fleet.</td></tr>');
+        }
+    }
+
+    function openFleetSettingModal() {
+        resetSingleFleetForm();
+        $('#importPreviewBox').hide();
+        loadSavedFleetSettings();
+        new bootstrap.Modal(document.getElementById('fleetSettingModal')).show();
+    }
+
+    $('#btnOpenFleetSetting, #btnEmptyOpenSetting').on('click', openFleetSettingModal);
+    $('#btnReloadSettingList').on('click', loadSavedFleetSettings);
+    $('#btnResetFleetForm').on('click', resetSingleFleetForm);
+    $('#btnTogglePasteArea').on('click', function() { $('#pasteMatrixWrap').slideToggle(150); });
+    $('#btnClosePreview').on('click', function() { $('#importPreviewBox').hide(); });
+
+    $('#fleetSettingsListBody').on('click', '.btn-edit-fleet', function() {
+        const idx = parseInt($(this).data('idx'), 10);
+        const f = fleetSettingsCache[idx];
+        if (!f) return;
+
+        $('#fleetEditId').val(f.id);
+        $('#fleetInputPcCode').val(f.pc_code);
+        $('#fleetInputPosisi').val(f.posisi || '');
+        $('#fleetInputStatus').val(['RFU', 'BD', 'STANDBY'].includes(f.status) ? f.status : 'RFU');
+        $('#singleFormTitle').html(`<i class="fas fa-edit text-primary me-1"></i> Edit PC: ${escapeHtml(f.pc_code)}`);
+
+        selectedDbDeviceMap.clear();
+        selectedManualCodes = [];
+        (f.units || []).forEach(u => {
+            if (u.matched && u.device_id) {
+                const dev = FLEET_DEVICES.find(d => String(d.device_id) === String(u.device_id)) || {
+                    device_id: String(u.device_id),
+                    device_name: u.device_name || u.hd_code,
+                    unit_code: u.hd_code
+                };
+                selectedDbDeviceMap.set(String(u.device_id), dev);
+            } else if (u.hd_code) {
+                selectedManualCodes.push(u.hd_code);
+            }
+        });
+        syncSelectedUnitsUI();
+    });
+
+    $('#fleetSettingsListBody').on('click', '.btn-delete-fleet', async function() {
+        const id = $(this).data('id');
+        const pc = $(this).data('pc');
+        if (!confirm(`Hapus settingan fleet ${pc}?`)) return;
+
+        try {
+            await $.ajax({
+                url: `/speed-performance/fleet-settings/${id}`,
+                type: 'DELETE',
+                headers: { 'X-CSRF-TOKEN': CSRF_TOKEN }
+            });
+            await loadSavedFleetSettings();
+            loadFleetData();
+        } catch (err) {
+            alert(err.responseJSON?.message || 'Gagal menghapus settingan fleet.');
+        }
+    });
+
+    $('#btnSaveSingleFleet').on('click', async function() {
+        const pcCode = ($('#fleetInputPcCode').val() || '').trim();
+        if (!pcCode) {
+            alert('EXCA / PC wajib diisi.');
+            return;
+        }
+        const $btn = $(this);
+        $btn.prop('disabled', true);
+        try {
+            const resp = await $.ajax({
+                url: "{{ route('frontend.speed-performance.fleet-settings.save') }}",
+                type: 'POST',
+                headers: { 'X-CSRF-TOKEN': CSRF_TOKEN },
+                data: {
+                    id: $('#fleetEditId').val() || null,
+                    fleet_date: $('#filterDate').val(),
+                    shift: $('#filterShift').val(),
+                    pc_code: pcCode,
+                    posisi: $('#fleetInputPosisi').val(),
+                    status: $('#fleetInputStatus').val() || 'RFU',
+                    hd_codes: $('#fleetInputHdCodes').val()
+                }
+            });
+            resetSingleFleetForm();
+            await loadSavedFleetSettings();
+            loadFleetData();
+            alert(resp.message || 'Settingan fleet disimpan.');
+        } catch (err) {
+            alert(err.responseJSON?.message || 'Gagal menyimpan settingan fleet.');
+        } finally {
+            $btn.prop('disabled', false);
+        }
+    });
+
+    // ---- Import Excel (.xlsx / .csv / Paste) with SheetJS + Preview ----
+    function readExcelFileAsMatrix(file) {
+        return new Promise((resolve, reject) => {
+            if (typeof XLSX === 'undefined') {
+                reject(new Error('Library pembaca Excel (SheetJS) belum dimuat. Gunakan format CSV atau Copy-Paste.'));
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const wb = XLSX.read(data, { type: 'array' });
+                    const ws = wb.Sheets[wb.SheetNames[0]];
+                    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+                    resolve(rows);
+                } catch (err) {
+                    reject(err);
+                }
+            };
+            reader.onerror = () => reject(new Error('Gagal membaca file dari disk.'));
+            reader.readAsArrayBuffer(file);
+        });
+    }
+
+    async function submitFleetImport(previewOnly) {
+        const fileEl = document.getElementById('fleetExcelFile');
+        const file = fileEl && fileEl.files ? fileEl.files[0] : null;
+        const rawText = ($('#fleetImportRawText').val() || '').trim();
+
+        const formData = new FormData();
+        formData.append('fleet_date', $('#filterDate').val());
+        formData.append('shift', $('#filterShift').val());
+        if (previewOnly) formData.append('preview_only', '1');
+
+        if (file) {
+            const ext = (file.name.split('.').pop() || '').toLowerCase();
+            if (ext === 'xlsx' || ext === 'xls') {
+                const matrix = await readExcelFileAsMatrix(file);
+                formData.append('matrix_rows', JSON.stringify(matrix));
+            } else {
+                formData.append('csv_file', file);
+            }
+        } else if (rawText !== '') {
+            formData.append('raw_text', rawText);
+        } else {
+            alert('Pilih file Excel (.xlsx/.csv) atau tempel data Settingan Fleet terlebih dahulu.');
+            return;
+        }
+
+        const resp = await $.ajax({
+            url: "{{ route('frontend.speed-performance.fleet-settings.import') }}",
+            type: 'POST',
+            headers: { 'X-CSRF-TOKEN': CSRF_TOKEN },
+            data: formData,
+            processData: false,
+            contentType: false
+        });
+
+        if (previewOnly) {
+            const rows = resp.preview || [];
+            $('#importPreviewSummary').text(`Hasil Preview: ${rows.length} PC terdeteksi`);
+            const $pb = $('#importPreviewBody');
+            $pb.empty();
+            rows.forEach(item => {
+                const matchBadge = item.matched === item.total
+                    ? `<span class="badge bg-success">${item.matched}/${item.total}</span>`
+                    : `<span class="badge bg-warning text-dark">${item.matched}/${item.total}</span>`;
+                const unmatchedNote = (item.unmatched && item.unmatched.length)
+                    ? `<div class="text-danger" style="font-size:10px;">Unmatched: ${escapeHtml(item.unmatched.join(', '))}</div>`
+                    : '';
+                $pb.append(`
+                    <tr>
+                        <td class="fw-bold">${escapeHtml(item.pc_code)}</td>
+                        <td>${escapeHtml(item.posisi || '-')}</td>
+                        <td>${renderFleetStatusBadge(item.status)}</td>
+                        <td>${matchBadge}</td>
+                        <td><div>${escapeHtml(item.hd_list || '-')}</div>${unmatchedNote}</td>
+                    </tr>
+                `);
+            });
+            $('#importPreviewBox').show();
+        } else {
+            $('#importPreviewBox').hide();
+            await loadSavedFleetSettings();
+            loadFleetData();
+            alert(resp.message || 'Import selesai.');
+        }
+    }
+
+    $('#btnPreviewImport').on('click', async function() {
+        const $btn = $(this);
+        $btn.prop('disabled', true);
+        try {
+            await submitFleetImport(true);
+        } catch (err) {
+            alert(err.responseJSON?.message || err.message || 'Gagal membaca data import.');
+        } finally {
+            $btn.prop('disabled', false);
+        }
+    });
+
+    $('#btnCommitImport').on('click', async function() {
+        const $btn = $(this);
+        $btn.prop('disabled', true);
+        try {
+            await submitFleetImport(false);
+        } catch (err) {
+            alert(err.responseJSON?.message || err.message || 'Gagal mengimpor Settingan Fleet.');
+        } finally {
+            $btn.prop('disabled', false);
+        }
+    });
+
+    $('#btnCopyFleet').on('click', async function() {
+        const $btn = $(this);
+        $btn.prop('disabled', true);
+        try {
+            const resp = await $.ajax({
+                url: "{{ route('frontend.speed-performance.fleet-settings.copy') }}",
+                type: 'POST',
+                headers: { 'X-CSRF-TOKEN': CSRF_TOKEN },
+                data: {
+                    source_date: $('#copySourceDate').val(),
+                    source_shift: $('#copySourceShift').val(),
+                    target_date: $('#filterDate').val(),
+                    target_shift: $('#filterShift').val()
+                }
+            });
+            await loadSavedFleetSettings();
+            loadFleetData();
+            alert(resp.message || 'Settingan berhasil disalin.');
+        } catch (err) {
+            alert(err.responseJSON?.message || 'Gagal menyalin Settingan Fleet.');
+        } finally {
+            $btn.prop('disabled', false);
+        }
+    });
+
+    // Initial page load starts on Per PC / Fleet mode cleanly
+    loadFleetData();
 });
 </script>
 @endsection
