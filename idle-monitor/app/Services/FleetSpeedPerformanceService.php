@@ -395,7 +395,42 @@ class FleetSpeedPerformanceService
 
         if (!empty($filters['posisi'])) {
             $posisiFilter = strtoupper(trim((string) $filters['posisi']));
-            $rows = $rows->filter(fn ($r) => str_contains(strtoupper((string) ($r['posisi'] ?? '')), $posisiFilter));
+            $rows = $rows->filter(fn ($r) => strtoupper(trim((string) ($r['posisi'] ?? ''))) === $posisiFilter);
+        }
+
+        if (!empty($filters['location'])) {
+            $locFilter = strtoupper(trim((string) $filters['location']));
+            $rows = $rows->filter(fn ($r) => strtoupper(trim((string) ($r['posisi'] ?? ''))) === $locFilter);
+        }
+
+        if (!empty($filters['series'])) {
+            $seriesFilter = strtoupper(trim((string) $filters['series']));
+            $rows = $rows->filter(function ($r) use ($seriesFilter) {
+                foreach ($r['hd_details'] ?? [] as $hd) {
+                    $devSeries = strtoupper((string) ($hd['unit_series'] ?? ''));
+                    if ($seriesFilter === 'VOLVO' || $seriesFilter === 'DT VOLVO') {
+                        if (str_contains($devSeries, 'FMX') || str_contains($devSeries, 'VOLVO')) {
+                            return true;
+                        }
+                    } elseif ($devSeries !== '' && str_contains($devSeries, $seriesFilter)) {
+                        return true;
+                    }
+                }
+                return false;
+            });
+        }
+
+        if (!empty($filters['device_ids']) && is_array($filters['device_ids'])) {
+            $allowedIds = array_flip(array_map(fn ($id) => ltrim((string) $id, '0'), $filters['device_ids']));
+            $rows = $rows->filter(function ($r) use ($allowedIds) {
+                foreach ($r['hd_details'] ?? [] as $hd) {
+                    $cleanId = ltrim((string) ($hd['device_id'] ?? ''), '0');
+                    if ($cleanId !== '' && isset($allowedIds[$cleanId])) {
+                        return true;
+                    }
+                }
+                return false;
+            });
         }
 
         if (!empty($filters['color'])) {
@@ -606,6 +641,7 @@ class FleetSpeedPerformanceService
                     'matched'       => (bool) $matched,
                     'device_id'     => $matched['device_id'] ?? null,
                     'device_name'   => $matched['device_name'] ?? null,
+                    'unit_series'   => $matched['series'] ?? null,
                     'unit_status'   => $matched['status'] ?? null,
                     'avg_3h'        => $hdAvg3,
                     'avg_5h'        => $hdAvg5,
@@ -1001,3 +1037,4 @@ class FleetSpeedPerformanceService
         ];
     }
 }
+

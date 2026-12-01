@@ -866,8 +866,13 @@
                         <input type="text" id="fsPcCode" class="form-control form-control-sm" placeholder="misal: PC-01" required>
                     </div>
                     <div class="col-md-2">
-                        <label class="form-label small fw-bold mb-1">POSISI / AREA</label>
-                        <input type="text" id="fsPosisi" class="form-control form-control-sm" placeholder="misal: SELATAN">
+                        <label class="form-label small fw-bold mb-1">POSISI / AREA *</label>
+                        <select id="fsPosisi" class="form-select form-select-sm" required>
+                            <option value="">-- Pilih Lokasi --</option>
+                            @foreach($locations as $loc)
+                                <option value="{{ $loc }}">{{ $loc }}</option>
+                            @endforeach
+                        </select>
                     </div>
                     <div class="col-md-2">
                         <label class="form-label small fw-bold mb-1">STATUS *</label>
@@ -878,8 +883,8 @@
                         </select>
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label small fw-bold mb-1">DAFTAR NO HD (pisahkan koma/spasi)</label>
-                        <input type="text" id="fsHdCodes" class="form-control form-control-sm" placeholder="misal: 805, 713, 832">
+                        <label class="form-label small fw-bold mb-1">DAFTAR UNIT (HD / DT / OHT)</label>
+                        <input type="text" id="fsHdCodes" class="form-control form-control-sm" placeholder="misal: 805, 713, DT-1028">
                     </div>
                     <div class="col-md-2 d-flex gap-1">
                         <button type="submit" class="btn btn-success btn-sm w-100" id="btnSaveFleetSetting">
@@ -1185,18 +1190,40 @@ $(document).ready(function() {
                 </div>`;
     }
 
+    function getFleetSidebarDeviceIdsParam() {
+        const uncheckedVisible = $('.device-checkbox').filter(function() {
+            const style = $(this).closest('.tree-child').attr('style') || '';
+            return !style.includes('display: none') && !$(this).is(':checked');
+        }).length;
+
+        if (uncheckedVisible === 0) {
+            return [];
+        }
+        return getSelectedDevices();
+    }
+
     async function loadFleetPerformance() {
         $('#fleetTableSkeleton').css('display', 'flex');
         try {
+            const customDeviceIds = getFleetSidebarDeviceIdsParam();
+            const sidebarSearchVal = $('#deviceSearch').val() ? $('#deviceSearch').val().trim() : '';
+            const fleetSearchVal = $('#fleetSearchInput').val() ? $('#fleetSearchInput').val().trim() : '';
+
             const params = new URLSearchParams({
                 date: $('#filterDate').val() || '',
                 shift: $('#filterShift').val() || 'shift1',
                 fleet_status: $('#fleetStatusFilter').val() || '',
                 posisi: $('#fleetPositionFilter').val() || '',
+                location: $('#locationFilter').val() || '',
+                series: $('#seriesFilter').val() || '',
                 color: $('#fleetColorFilter').val() || '',
                 color_window: $('#fleetColorWindowTarget').val() || '5h',
-                search: $('#fleetSearchInput').val() || ''
+                search: fleetSearchVal || sidebarSearchVal
             });
+
+            if (customDeviceIds.length > 0) {
+                customDeviceIds.forEach(id => params.append('device_ids[]', id));
+            }
 
             const res = await fetch(`{{ route('frontend.speed-performance.fleet-data') }}?${params.toString()}`, {
                 headers: { 'Accept': 'application/json' }
@@ -1232,11 +1259,13 @@ $(document).ready(function() {
             $('#th5hLabel').html(`5 JAM PERTAMA <div style="font-size:10px;font-weight:500;color:#64748b;">${escapeHtml(meta.w5_label || '')}</div>`);
             $('#fleetWindowMetaInfo').text(`${meta.shift_label || ''} | 3J: ${meta.w3_label || '-'} | 5J: ${meta.w5_label || '-'}`);
 
-            // Populate Position Filter preserving current value
+            // Populate Position Filter combining master sidebar locations + active positions
+            const masterLocations = @json($locations->values());
+            const mergedPositions = [...new Set([...masterLocations, ...(json.positions || [])])].filter(Boolean);
             const currentPos = $('#fleetPositionFilter').val();
             const $posSelect = $('#fleetPositionFilter');
             $posSelect.empty().append('<option value="">Semua Posisi</option>');
-            (json.positions || []).forEach(p => {
+            mergedPositions.forEach(p => {
                 const selected = (currentPos === p) ? 'selected' : '';
                 $posSelect.append(`<option value="${escapeHtml(p)}" ${selected}>${escapeHtml(p)}</option>`);
             });
@@ -1442,7 +1471,11 @@ $(document).ready(function() {
         if (!item) return;
         $('#fsId').val(item.id);
         $('#fsPcCode').val(item.pc_code);
-        $('#fsPosisi').val(item.posisi || '');
+        const posVal = item.posisi || '';
+        if (posVal && $(`#fsPosisi option[value="${posVal.replace(/"/g, '\\"')}"]`).length === 0) {
+            $('#fsPosisi').append(`<option value="${escapeHtml(posVal)}">${escapeHtml(posVal)}</option>`);
+        }
+        $('#fsPosisi').val(posVal);
         $('#fsStatus').val(item.status || 'RFU');
         $('#fsHdCodes').val(item.hd_codes_text || '');
     });
@@ -1614,15 +1647,21 @@ $(document).ready(function() {
             action: "{{ route('frontend.speed-performance.fleet-export') }}",
             method: 'POST'
         });
+        const customDeviceIds = getFleetSidebarDeviceIdsParam();
+        const sidebarSearchVal = $('#deviceSearch').val() ? $('#deviceSearch').val().trim() : '';
+        const fleetSearchVal = $('#fleetSearchInput').val() ? $('#fleetSearchInput').val().trim() : '';
         const fields = {
             _token: csrfToken(),
             date: $('#filterDate').val(),
             shift: $('#filterShift').val(),
             fleet_status: $('#fleetStatusFilter').val(),
             posisi: $('#fleetPositionFilter').val(),
+            location: $('#locationFilter').val(),
+            series: $('#seriesFilter').val(),
+            device_ids: customDeviceIds.length > 0 ? customDeviceIds.join(',') : '',
             color: $('#fleetColorFilter').val(),
             color_window: $('#fleetColorWindowTarget').val(),
-            search: $('#fleetSearchInput').val()
+            search: fleetSearchVal || sidebarSearchVal
         };
         $.each(fields, function(k, v) {
             $('<input>').attr({ type: 'hidden', name: k, value: v || '' }).appendTo(form);

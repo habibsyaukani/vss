@@ -377,6 +377,9 @@ class SpeedPerformanceController extends Controller
         $filters = [
             'status'       => $request->input('fleet_status'),
             'posisi'       => $request->input('posisi'),
+            'location'     => $request->input('location'),
+            'series'       => $request->input('series'),
+            'device_ids'   => $this->resolveSidebarDeviceIds($request),
             'color'        => $request->input('color'),
             'color_window' => $request->input('color_window', '5h'),
             'search'       => $request->input('search'),
@@ -605,6 +608,9 @@ class SpeedPerformanceController extends Controller
         $filters = [
             'status'       => $request->input('fleet_status'),
             'posisi'       => $request->input('posisi'),
+            'location'     => $request->input('location'),
+            'series'       => $request->input('series'),
+            'device_ids'   => $this->resolveSidebarDeviceIds($request),
             'color'        => $request->input('color'),
             'color_window' => $request->input('color_window', '5h'),
             'search'       => $request->input('search'),
@@ -673,5 +679,27 @@ class SpeedPerformanceController extends Controller
             },
             $metadata
         );
+    }
+
+    /**
+     * Ambil daftar device_id terpilih dari sidebar hanya jika user menyaring sebagian unit.
+     */
+    private function resolveSidebarDeviceIds(Request $request): ?array
+    {
+        $rawIds = $request->input('device_ids');
+        if (is_string($rawIds)) {
+            $rawIds = array_filter(array_map('trim', explode(',', $rawIds)));
+        }
+
+        if (!is_array($rawIds) || empty($rawIds)) {
+            return null;
+        }
+
+        $totalDevices = count($this->fleetService->getDeviceIndex()['list'] ?? []);
+        if ($totalDevices > 0 && count($rawIds) >= $totalDevices) {
+            return null;
+        }
+
+        return array_values($rawIds);
     }
 }
