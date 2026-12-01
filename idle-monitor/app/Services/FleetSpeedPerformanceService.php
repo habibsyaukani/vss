@@ -1,0 +1,1003 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Device;
+use App\Models\FleetSetting;
+use App\Models\FleetSettingUnit;
+use App\Models\GpsHourlyStat;
+use App\Models\GpsTrackRaw;
+use App\Models\SystemSetting;
+use Carbon\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+
+class FleetSpeedPerformanceService
+{
+    public const DEFAULT_GOOD_MIN = 22.0;
+    public const DEFAULT_WARN_MIN = 18.0;
+    private const CACHE_VERSION_KEY = 'fleet_perf_cache_version';
+
+    /**
+     * Ambil konfigurasi batas threshold warna (Biru / Kuning / Merah).
+     */
+    public function getThresholds(): array
+    {
+        $goodMin = SystemSetting::get('fleet_speed_good_min', self::DEFAULT_GOOD_MIN);
+        $warnMin = SystemSetting::get('fleet_speed_warn_min', self::DEFAULT_WARN_MIN);
+
+        $good = is_numeric($goodMin) ? (float) $goodMin : self::DEFAULT_GOOD_MIN;
+        $warn = is_numeric($warnMin) ? (float) $warnMin : self::DEFAULT_WARN_MIN;
+
+        if ($warn > $good) {
+            $warn = $good;
+        }
+
+        return [
+            'good_min' => round($good, 1),
+            'warn_min' => round($warn, 1),
+        ];
+    }
+
+    /**
+     * Simpan konfigurasi batas threshold warna dan bersihkan cache.
+     */
+    public function saveThresholds(float $goodMin, float $warnMin): array
+    {
+        if ($warnMin > $goodMin) {
+            $warnMin = $goodMin;
+        }
+
+        SystemSetting::updateOrCreate(
+            ['key' => 'fleet_speed_good_min'],
+            [
+                'value' => (string) round($goodMin, 1),
+                'type' => 'string',
+                'description' => 'Batas minimum kecepatan (km/h) indikator Biru (Bagus) Fleet Speed Performance',
+            ]
+        );
+        SystemSetting::updateOrCreate(
+            ['key' => 'fleet_speed_warn_min'],
+            [
+                'value' => (string) round($warnMin, 1),
+                'type' => 'string',
+                'description' => 'Batas minimum kecepatan (km/h) indikator Kuning (Kurang) Fleet Speed Performance',
+            ]
+        );
+
+        Cache::forget('system_setting_fleet_speed_good_min');
+        Cache::forget('system_setting_fleet_speed_warn_min');
+        $this->invalidateCache();
+
+        return $this->getThresholds();
+    }
+
+    /**
+     * Invalidate semua cache performa fleet ketika settingan/threshold berubah.
+     */
+    public function invalidateCache(): void
+    {
+        $nextVersion = ((int) Cache::get(self::CACHE_VERSION_KEY, 1)) + 1;
+        Cache::forever(self::CACHE_VERSION_KEY, $nextVersion);
+    }
+
+    /**
+     * Ambil daftar master devices sekali (cached 5 menit) sebagai kamus pencocokan.
+     */
+    public function getDeviceIndex(): array
+    {
+        return Cache::remember('fleet_devices_match_index_v1', 300, function () {
+            $devices = Device::orderBy('device_name')
+                ->get(['device_id', 'device_name', 'unit_code', 'group_name', 'location', 'lokasi', 'series', 'status']);
+
+            $byDeviceId = [];
+            $records = [];
+
+            foreach ($devices as $device) {
+                $id = (string) $device->device_id;
+                $trimmedId = ltrim($id, '0');
+                $nameUpper = strtoupper(trim((string) ($device->device_name ?? '')));
+                $unitUpper = strtoupper(trim((string) ($device->unit_code ?? '')));
+
+                $entry = [
+                    'device_id'   => $id,
+                    'trimmed_id'  => $trimmedId,
+                    'device_name' => $device->device_name,
+                    'unit_code'   => $device->unit_code,
+                    'group_name'  => $device->group_name,
+                    'location'    => $device->location ?: $device->lokasi,
+                    'series'      => $device->series,
+                    'status'      => $device->status,
+                    'name_upper'  => $nameUpper,
+                    'unit_upper'  => $unitUpper,
+                    'name_alnum'  => preg_replace('/[^A-Z0-9]/', '', $nameUpper),
+                    'unit_alnum'  => preg_replace('/[^A-Z0-9]/', '', $unitUpper),
+                    'name_tokens' => array_values(array_filter(preg_split('/[-_\s]+/', $nameUpper) ?: [])),
+                    'unit_tokens' => array_values(array_filter(preg_split('/[-_\s]+/', $unitUpper) ?: [])),
+                ];
+
+                $byDeviceId[$id] = $entry;
+                if ($trimmedId !== '' && !isset($byDeviceId[$trimmedId])) {
+                    $byDeviceId[$trimmedId] = $entry;
+                }
+                $records[] = $entry;
+            }
+
+            return [
+                'by_id' => $byDeviceId,
+                'list'  => $records,
+            ];
+        });
+    }
+
+    /**
+     * Cocokkan kode HD dari settingan fleet (misal: "805", "HD-805", "GPE-HD-805")
+     * dengan master device di database secara aman tanpa salah cocok substring angka.
+     */
+    public function matchDevice(string $hdCode, ?array $deviceIndex = null): ?array
+    {
+        $raw = strtoupper(trim($hdCode));
+        if ($raw === '') {
+            return null;
+        }
+
+        $index = $deviceIndex ?? $this->getDeviceIndex();
+        $alnum = preg_replace('/[^A-Z0-9]/', '', $raw);
+        $trimmedRaw = ltrim($raw, '0');
+
+        if (isset($index['by_id'][$raw])) {
+            return $index['by_id'][$raw];
+        }
+        if ($trimmedRaw !== '' && isset($index['by_id'][$trimmedRaw])) {
+            return $index['by_id'][$trimmedRaw];
+        }
+
+        $inputTokens = array_values(array_filter(preg_split('/[-_\s]+/', $raw) ?: []));
+        $inputLast = end($inputTokens) ?: $raw;
+        $isPureNumericInput = ctype_digit($inputLast);
+        $inputLastNoZero = $isPureNumericInput ? ltrim($inputLast, '0') : $inputLast;
+
+        $bestMatch = null;
+        $bestScore = -1;
+
+        foreach ($index['list'] as $dev) {
+            $score = 0;
+
+            if ($dev['unit_alnum'] !== '' && $dev['unit_alnum'] === $alnum) {
+                $score = 100;
+            } elseif ($dev['name_alnum'] !== '' && $dev['name_alnum'] === $alnum) {
+                $score = 95;
+            } elseif (count($inputTokens) >= 2 && $dev['name_alnum'] !== '' && str_ends_with($dev['name_alnum'], $alnum)) {
+                $score = 88;
+            } elseif ($this->tokensMatchExact($dev['unit_tokens'], $inputLast, $inputLastNoZero, $isPureNumericInput)) {
+                $score = 82;
+            } elseif ($this->tokensMatchExact($dev['name_tokens'], $inputLast, $inputLastNoZero, $isPureNumericInput)) {
+                $score = 75;
+            }
+
+            if ($score <= 0) {
+                continue;
+            }
+
+            // Prioritaskan unit hauler (HD / DT / OHT) bila input hanya berupa angka nomor lambung
+            if (count($inputTokens) === 1 && $isPureNumericInput) {
+                if (
+                    str_contains($dev['name_upper'], '-HD-') ||
+                    str_contains($dev['name_upper'], '-DT-') ||
+                    str_contains($dev['unit_upper'], 'HD') ||
+                    str_contains($dev['unit_upper'], 'OHT')
+                ) {
+                    $score += 5;
+                }
+            }
+
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $bestMatch = $dev;
+            }
+        }
+
+        return $bestMatch;
+    }
+
+    private function tokensMatchExact(array $tokens, string $target, string $targetNoZero, bool $isNumeric): bool
+    {
+        if (empty($tokens)) {
+            return false;
+        }
+
+        $lastToken = end($tokens);
+        if ($lastToken === $target) {
+            return true;
+        }
+        if ($isNumeric && ctype_digit($lastToken) && ltrim($lastToken, '0') === $targetNoZero) {
+            return true;
+        }
+
+        foreach ($tokens as $tok) {
+            if ($tok === $target) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Pecah input string/array kode HD menjadi array kode yang bersih & unik.
+     */
+    public function parseHdCodes(string|array|null $input): array
+    {
+        if (is_array($input)) {
+            $rawItems = $input;
+        } else {
+            $rawItems = preg_split('/[,;\r\n\t]+/', (string) $input) ?: [];
+        }
+
+        $codes = [];
+        foreach ($rawItems as $item) {
+            $trimmed = trim((string) $item);
+            if ($trimmed === '') {
+                continue;
+            }
+
+            // Jika user menempel angka dipisah spasi (misal "805 713 832"), pecah per angka
+            $spaceParts = preg_split('/\s+/', $trimmed) ?: [];
+            if (count($spaceParts) > 1 && collect($spaceParts)->every(fn ($p) => ctype_digit($p))) {
+                foreach ($spaceParts as $num) {
+                    $codes[] = strtoupper($num);
+                }
+            } else {
+                $codes[] = strtoupper($trimmed);
+            }
+        }
+
+        return array_values(array_unique($codes));
+    }
+
+    /**
+     * Hitung rentang slot (record_date, record_hour) untuk shift serta window 3 jam & 5 jam pertama.
+     */
+    public function resolveShiftWindows(string $date, string $shift): array
+    {
+        $baseDate = Carbon::parse($date)->format('Y-m-d');
+        $nextDate = Carbon::parse($baseDate)->addDay()->format('Y-m-d');
+
+        $slots = [];
+        switch ($shift) {
+            case 'shift1':
+                foreach (range(7, 18) as $h) {
+                    $slots[] = ['date' => $baseDate, 'hour' => $h];
+                }
+                $shiftLabel = 'SHIFT 1 (07:00 - 19:00)';
+                break;
+            case 'shift2':
+                foreach (range(19, 23) as $h) {
+                    $slots[] = ['date' => $baseDate, 'hour' => $h];
+                }
+                foreach (range(0, 6) as $h) {
+                    $slots[] = ['date' => $nextDate, 'hour' => $h];
+                }
+                $shiftLabel = 'SHIFT 2 (19:00 - 07:00)';
+                break;
+            case 'op_pagi':
+                foreach (range(7, 11) as $h) {
+                    $slots[] = ['date' => $baseDate, 'hour' => $h];
+                }
+                $shiftLabel = 'OP. PAGI (07:00 - 12:00)';
+                break;
+            case 'op_siang':
+                foreach (range(12, 17) as $h) {
+                    $slots[] = ['date' => $baseDate, 'hour' => $h];
+                }
+                $shiftLabel = 'OP. SIANG (12:00 - 18:00)';
+                break;
+            case 'op_malam':
+                foreach (range(18, 23) as $h) {
+                    $slots[] = ['date' => $baseDate, 'hour' => $h];
+                }
+                $shiftLabel = 'OP. MALAM (18:00 - 23:59)';
+                break;
+            case 'op_dini_hari':
+                foreach (range(0, 6) as $h) {
+                    $slots[] = ['date' => $baseDate, 'hour' => $h];
+                }
+                $shiftLabel = 'OP. DINI HARI (00:00 - 07:00)';
+                break;
+            default:
+                foreach (range(0, 23) as $h) {
+                    $slots[] = ['date' => $baseDate, 'hour' => $h];
+                }
+                $shiftLabel = 'FULL DAY (00:00 - 23:59)';
+                break;
+        }
+
+        $w3Slots = array_slice($slots, 0, 3);
+        $w5Slots = array_slice($slots, 0, 5);
+
+        $now = Carbon::now();
+        $w3State = $this->computeWindowProgress($w3Slots, $now);
+        $w5State = $this->computeWindowProgress($w5Slots, $now);
+        $shiftState = $this->computeWindowProgress($slots, $now);
+
+        return [
+            'date'         => $baseDate,
+            'next_date'    => $nextDate,
+            'shift'        => $shift,
+            'shift_label'  => $shiftLabel,
+            'slots'        => $slots,
+            'w3_slots'     => $w3Slots,
+            'w5_slots'     => $w5Slots,
+            'w3_label'     => $this->formatWindowLabel($w3Slots),
+            'w5_label'     => $this->formatWindowLabel($w5Slots),
+            'w3_progress'  => $w3State,
+            'w5_progress'  => $w5State,
+            'shift_progress' => $shiftState,
+        ];
+    }
+
+    private function formatWindowLabel(array $slots): string
+    {
+        if (empty($slots)) {
+            return '-';
+        }
+        $first = $slots[0];
+        $last = end($slots);
+        $startStr = str_pad((string) $first['hour'], 2, '0', STR_PAD_LEFT) . ':00';
+        $endHour = ($last['hour'] + 1) % 24;
+        $endStr = str_pad((string) $endHour, 2, '0', STR_PAD_LEFT) . ':00';
+
+        return "{$startStr} - {$endStr}";
+    }
+
+    private function computeWindowProgress(array $slots, Carbon $now): string
+    {
+        if (empty($slots)) {
+            return 'completed';
+        }
+        $first = $slots[0];
+        $last = end($slots);
+        $startAt = Carbon::parse($first['date'])->setHour($first['hour'])->setMinute(0)->setSecond(0);
+        $endAt = Carbon::parse($last['date'])->setHour($last['hour'])->setMinute(59)->setSecond(59);
+
+        if ($now->lt($startAt)) {
+            return 'upcoming';
+        }
+        if ($now->lte($endAt)) {
+            return 'running';
+        }
+        return 'completed';
+    }
+
+    /**
+     * Ambil performa seluruh PC berdasarkan Settingan Fleet pada tanggal & shift tertentu.
+     * Query dibuat sekali batch (anti N+1), mengutamakan gps_hourly_stats dan cache 60 detik.
+     */
+    public function getFleetPerformance(string $date, string $shift, array $filters = []): array
+    {
+        $windows = $this->resolveShiftWindows($date, $shift);
+        $thresholds = $this->getThresholds();
+        $version = (int) Cache::get(self::CACHE_VERSION_KEY, 1);
+        $cacheKey = "fleet_perf_v{$version}_{$windows['date']}_{$shift}";
+
+        $basePayload = Cache::remember($cacheKey, 60, function () use ($windows, $thresholds) {
+            return $this->buildFleetPerformance($windows, $thresholds);
+        });
+
+        $rows = collect($basePayload['rows']);
+
+        if (!empty($filters['status'])) {
+            $statusFilter = strtoupper(trim((string) $filters['status']));
+            $rows = $rows->filter(fn ($r) => strtoupper($r['status']) === $statusFilter);
+        }
+
+        if (!empty($filters['posisi'])) {
+            $posisiFilter = strtoupper(trim((string) $filters['posisi']));
+            $rows = $rows->filter(fn ($r) => str_contains(strtoupper((string) ($r['posisi'] ?? '')), $posisiFilter));
+        }
+
+        if (!empty($filters['color'])) {
+            $colorFilter = strtolower(trim((string) $filters['color']));
+            $windowTarget = ($filters['color_window'] ?? '5h') === '3h' ? 'status_3h' : 'status_5h';
+            $rows = $rows->filter(fn ($r) => ($r[$windowTarget]['level'] ?? '') === $colorFilter);
+        }
+
+        if (!empty($filters['search'])) {
+            $q = strtolower(trim((string) $filters['search']));
+            $rows = $rows->filter(function ($r) use ($q) {
+                if (str_contains(strtolower($r['pc_code']), $q)) return true;
+                if (str_contains(strtolower((string) ($r['posisi'] ?? '')), $q)) return true;
+                if (str_contains(strtolower($r['hd_list_label']), $q)) return true;
+                return false;
+            });
+        }
+
+        $filteredRows = $rows->values()->all();
+
+        // Hitung summary cards dari hasil filter
+        $summary = [
+            'total_pc'    => count($filteredRows),
+            'rfu_count'   => 0,
+            'bd_count'    => 0,
+            'blue_3h'     => 0,
+            'yellow_3h'   => 0,
+            'red_3h'      => 0,
+            'blue_5h'     => 0,
+            'yellow_5h'   => 0,
+            'red_5h'      => 0,
+            'nodata_5h'   => 0,
+        ];
+
+        foreach ($filteredRows as $r) {
+            if (strtoupper($r['status']) === 'BD') {
+                $summary['bd_count']++;
+            } else {
+                $summary['rfu_count']++;
+            }
+
+            match ($r['status_3h']['level'] ?? '') {
+                'good'  => $summary['blue_3h']++,
+                'warn'  => $summary['yellow_3h']++,
+                'under' => $summary['red_3h']++,
+                default => null,
+            };
+
+            match ($r['status_5h']['level'] ?? '') {
+                'good'   => $summary['blue_5h']++,
+                'warn'   => $summary['yellow_5h']++,
+                'under'  => $summary['red_5h']++,
+                'nodata' => $summary['nodata_5h']++,
+                default  => null,
+            };
+        }
+
+        return [
+            'rows'       => $filteredRows,
+            'summary'    => $summary,
+            'meta'       => $basePayload['meta'],
+            'thresholds' => $thresholds,
+            'positions'  => $basePayload['positions'],
+        ];
+    }
+
+    private function buildFleetPerformance(array $windows, array $thresholds): array
+    {
+        $fleets = FleetSetting::with('units')
+            ->where('fleet_date', $windows['date'])
+            ->where('shift', $windows['shift'])
+            ->orderBy('pc_code')
+            ->get();
+
+        $positions = $fleets->pluck('posisi')->filter()->unique()->values()->all();
+
+        $meta = [
+            'date'           => $windows['date'],
+            'shift'          => $windows['shift'],
+            'shift_label'    => $windows['shift_label'],
+            'w3_label'       => $windows['w3_label'],
+            'w5_label'       => $windows['w5_label'],
+            'w3_progress'    => $windows['w3_progress'],
+            'w5_progress'    => $windows['w5_progress'],
+            'shift_progress' => $windows['shift_progress'],
+            'has_settings'   => $fleets->isNotEmpty(),
+        ];
+
+        if ($fleets->isEmpty()) {
+            return [
+                'rows'      => [],
+                'meta'      => $meta,
+                'positions' => [],
+            ];
+        }
+
+        $deviceIndex = $this->getDeviceIndex();
+        $allDeviceIds = [];
+        $resolvedUnitMap = [];
+
+        foreach ($fleets as $fleet) {
+            foreach ($fleet->units as $unit) {
+                $matched = null;
+                if (!empty($unit->device_id) && isset($deviceIndex['by_id'][(string) $unit->device_id])) {
+                    $matched = $deviceIndex['by_id'][(string) $unit->device_id];
+                } else {
+                    $matched = $this->matchDevice($unit->hd_code, $deviceIndex);
+                    // Simpan hasil resolusi otomatis jika baru cocok agar pemanggilan berikutnya instan
+                    if ($matched && $unit->device_id !== $matched['device_id']) {
+                        FleetSettingUnit::where('id', $unit->id)->update(['device_id' => $matched['device_id']]);
+                    }
+                }
+
+                $resolvedUnitMap[$unit->id] = $matched;
+                if ($matched) {
+                    $allDeviceIds[$matched['device_id']] = $matched['device_id'];
+                    if (!empty($matched['trimmed_id'])) {
+                        $allDeviceIds[$matched['trimmed_id']] = $matched['trimmed_id'];
+                    }
+                }
+            }
+        }
+
+        $statsByDeviceSlot = [];
+        if (!empty($allDeviceIds)) {
+            $statsByDeviceSlot = $this->fetchHourlyStatsBatch(array_values($allDeviceIds), $windows);
+        }
+
+        $w3Keys = $this->slotKeySet($windows['w3_slots']);
+        $w5Keys = $this->slotKeySet($windows['w5_slots']);
+        $shiftKeys = $this->slotKeySet($windows['slots']);
+
+        $resultRows = [];
+        foreach ($fleets as $fleet) {
+            $pcGoodMin = $fleet->target_good ?? $thresholds['good_min'];
+            $pcWarnMin = $fleet->target_warn ?? $thresholds['warn_min'];
+
+            $agg3 = ['sum' => 0.0, 'count' => 0, 'max' => 0.0];
+            $agg5 = ['sum' => 0.0, 'count' => 0, 'max' => 0.0];
+            $aggShift = ['sum' => 0.0, 'count' => 0, 'max' => 0.0];
+
+            $hdDetails = [];
+            $matchedHdCount = 0;
+            $activeHdCount = 0;
+
+            foreach ($fleet->units as $unit) {
+                $matched = $resolvedUnitMap[$unit->id] ?? null;
+                $hd3 = ['sum' => 0.0, 'count' => 0, 'max' => 0.0];
+                $hd5 = ['sum' => 0.0, 'count' => 0, 'max' => 0.0];
+                $hdShift = ['sum' => 0.0, 'count' => 0, 'max' => 0.0];
+
+                if ($matched) {
+                    $matchedHdCount++;
+                    $lookupIds = array_unique(array_filter([$matched['device_id'], $matched['trimmed_id'] ?? null]));
+
+                    foreach ($shiftKeys as $slotKey => $_) {
+                        $stat = null;
+                        foreach ($lookupIds as $lid) {
+                            if (isset($statsByDeviceSlot[$lid][$slotKey])) {
+                                $stat = $statsByDeviceSlot[$lid][$slotKey];
+                                break;
+                            }
+                        }
+
+                        if (!$stat || $stat['count'] <= 0) {
+                            continue;
+                        }
+
+                        $hdShift['sum'] += $stat['sum'];
+                        $hdShift['count'] += $stat['count'];
+                        $hdShift['max'] = max($hdShift['max'], $stat['max']);
+
+                        if (isset($w3Keys[$slotKey])) {
+                            $hd3['sum'] += $stat['sum'];
+                            $hd3['count'] += $stat['count'];
+                            $hd3['max'] = max($hd3['max'], $stat['max']);
+                        }
+                        if (isset($w5Keys[$slotKey])) {
+                            $hd5['sum'] += $stat['sum'];
+                            $hd5['count'] += $stat['count'];
+                            $hd5['max'] = max($hd5['max'], $stat['max']);
+                        }
+                    }
+                }
+
+                if ($hdShift['count'] > 0) {
+                    $activeHdCount++;
+                }
+
+                $agg3['sum'] += $hd3['sum'];
+                $agg3['count'] += $hd3['count'];
+                $agg3['max'] = max($agg3['max'], $hd3['max']);
+
+                $agg5['sum'] += $hd5['sum'];
+                $agg5['count'] += $hd5['count'];
+                $agg5['max'] = max($agg5['max'], $hd5['max']);
+
+                $aggShift['sum'] += $hdShift['sum'];
+                $aggShift['count'] += $hdShift['count'];
+                $aggShift['max'] = max($aggShift['max'], $hdShift['max']);
+
+                $hdAvg3 = $hd3['count'] > 0 ? round($hd3['sum'] / $hd3['count'], 1) : null;
+                $hdAvg5 = $hd5['count'] > 0 ? round($hd5['sum'] / $hd5['count'], 1) : null;
+                $hdAvgShift = $hdShift['count'] > 0 ? round($hdShift['sum'] / $hdShift['count'], 1) : null;
+
+                $hdDetails[] = [
+                    'hd_code'       => $unit->hd_code,
+                    'matched'       => (bool) $matched,
+                    'device_id'     => $matched['device_id'] ?? null,
+                    'device_name'   => $matched['device_name'] ?? null,
+                    'unit_status'   => $matched['status'] ?? null,
+                    'avg_3h'        => $hdAvg3,
+                    'avg_5h'        => $hdAvg5,
+                    'avg_shift'     => $hdAvgShift,
+                    'max_speed'     => $hdShift['count'] > 0 ? round($hdShift['max'], 1) : null,
+                    'records_shift' => $hdShift['count'],
+                    'status_3h'     => $this->classifySpeed($hdAvg3, $fleet->status, $pcGoodMin, $pcWarnMin, $hd3['count'] > 0),
+                    'status_5h'     => $this->classifySpeed($hdAvg5, $fleet->status, $pcGoodMin, $pcWarnMin, $hd5['count'] > 0),
+                ];
+            }
+
+            $avg3h = $agg3['count'] > 0 ? round($agg3['sum'] / $agg3['count'], 1) : null;
+            $avg5h = $agg5['count'] > 0 ? round($agg5['sum'] / $agg5['count'], 1) : null;
+            $avgShift = $aggShift['count'] > 0 ? round($aggShift['sum'] / $aggShift['count'], 1) : null;
+            $maxSpeed = $aggShift['count'] > 0 ? round($aggShift['max'], 1) : null;
+
+            $resultRows[] = [
+                'id'               => $fleet->id,
+                'pc_code'          => $fleet->pc_code,
+                'posisi'           => $fleet->posisi ?: '-',
+                'status'           => strtoupper($fleet->status ?: 'RFU'),
+                'notes'            => $fleet->notes,
+                'target_good'      => $pcGoodMin,
+                'target_warn'      => $pcWarnMin,
+                'total_hd'         => $fleet->units->count(),
+                'matched_hd'       => $matchedHdCount,
+                'active_hd'        => $activeHdCount,
+                'hd_list_label'    => $fleet->units->pluck('hd_code')->implode(', '),
+                'avg_3h'           => $avg3h,
+                'avg_5h'           => $avg5h,
+                'avg_shift'        => $avgShift,
+                'max_speed'        => $maxSpeed,
+                'records_3h'       => $agg3['count'],
+                'records_5h'       => $agg5['count'],
+                'records_shift'    => $aggShift['count'],
+                'status_3h'        => $this->classifySpeed($avg3h, $fleet->status, $pcGoodMin, $pcWarnMin, $agg3['count'] > 0),
+                'status_5h'        => $this->classifySpeed($avg5h, $fleet->status, $pcGoodMin, $pcWarnMin, $agg5['count'] > 0),
+                'status_shift'     => $this->classifySpeed($avgShift, $fleet->status, $pcGoodMin, $pcWarnMin, $aggShift['count'] > 0),
+                'w3_progress'      => $windows['w3_progress'],
+                'w5_progress'      => $windows['w5_progress'],
+                'hd_details'       => $hdDetails,
+            ];
+        }
+
+        return [
+            'rows'      => $resultRows,
+            'meta'      => $meta,
+            'positions' => $positions,
+        ];
+    }
+
+    /**
+     * Ambil seluruh hourly stats dalam 1 query terindeks, plus fallback aman khusus jam berjalan hari ini.
+     */
+    private function fetchHourlyStatsBatch(array $deviceIds, array $windows): array
+    {
+        $indexed = [];
+
+        try {
+            $query = GpsHourlyStat::select('device_id', 'record_date', 'record_hour', 'max_speed', 'sum_speed', 'total_records')
+                ->whereIn('device_id', $deviceIds)
+                ->where('total_records', '>', 0);
+
+            if ($windows['shift'] === 'shift2') {
+                $baseDate = $windows['date'];
+                $nextDate = $windows['next_date'];
+                $query->where(function ($q) use ($baseDate, $nextDate) {
+                    $q->where(function ($q1) use ($baseDate) {
+                        $q1->where('record_date', $baseDate)->where('record_hour', '>=', 19);
+                    })->orWhere(function ($q2) use ($nextDate) {
+                        $q2->where('record_date', $nextDate)->where('record_hour', '<=', 6);
+                    });
+                });
+            } else {
+                $hours = array_map(fn ($s) => $s['hour'], $windows['slots']);
+                $query->where('record_date', $windows['date'])
+                    ->whereIn('record_hour', $hours);
+            }
+
+            foreach ($query->get() as $row) {
+                $dateStr = $row->record_date instanceof Carbon
+                    ? $row->record_date->format('Y-m-d')
+                    : substr((string) $row->record_date, 0, 10);
+                $slotKey = $dateStr . '|' . (int) $row->record_hour;
+                $devId = (string) $row->device_id;
+
+                $indexed[$devId][$slotKey] = [
+                    'sum'   => (float) $row->sum_speed,
+                    'count' => (int) $row->total_records,
+                    'max'   => (float) $row->max_speed,
+                ];
+            }
+
+            // Jika shift aktif mencakup jam berjalan saat ini dan belum ter-rollup, ambil jam berjalan saja via index gps_time
+            $now = Carbon::now();
+            $currentSlotKey = $now->format('Y-m-d') . '|' . (int) $now->hour;
+            $shiftSlotKeys = $this->slotKeySet($windows['slots']);
+
+            if (isset($shiftSlotKeys[$currentSlotKey])) {
+                $alreadyHasCurrentHour = false;
+                foreach ($indexed as $slots) {
+                    if (isset($slots[$currentSlotKey])) {
+                        $alreadyHasCurrentHour = true;
+                        break;
+                    }
+                }
+
+                if (!$alreadyHasCurrentHour) {
+                    $hourStart = $now->copy()->startOfHour()->format('Y-m-d H:i:s');
+                    $hourEnd = $now->format('Y-m-d H:i:s');
+
+                    $realtimeRows = GpsTrackRaw::from(DB::raw('gps_tracks_raw FORCE INDEX (gps_tracks_raw_gps_time_index)'))
+                        ->select(
+                            'device_id',
+                            DB::raw('MAX(COALESCE(speed_decimal, speed)) as max_speed'),
+                            DB::raw('SUM(COALESCE(speed_decimal, speed)) as sum_speed'),
+                            DB::raw('COUNT(*) as total_records')
+                        )
+                        ->whereIn('device_id', $deviceIds)
+                        ->where('gps_time', '>=', $hourStart)
+                        ->where('gps_time', '<=', $hourEnd)
+                        ->where('speed', '>', 0)
+                        ->groupBy('device_id')
+                        ->get();
+
+                    foreach ($realtimeRows as $rt) {
+                        $devId = (string) $rt->device_id;
+                        $indexed[$devId][$currentSlotKey] = [
+                            'sum'   => (float) $rt->sum_speed,
+                            'count' => (int) $rt->total_records,
+                            'max'   => (float) $rt->max_speed,
+                        ];
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('[FleetSpeedPerformanceService] Query stats fallback error: ' . $e->getMessage());
+        }
+
+        return $indexed;
+    }
+
+    private function slotKeySet(array $slots): array
+    {
+        $set = [];
+        foreach ($slots as $s) {
+            $set[$s['date'] . '|' . (int) $s['hour']] = true;
+        }
+        return $set;
+    }
+
+    /**
+     * Klasifikasi warna indikator sesuai status fleet dan ambang kecepatan.
+     */
+    public function classifySpeed(
+        ?float $avgSpeed,
+        string $fleetStatus,
+        float $goodMin,
+        float $warnMin,
+        bool $hasData
+    ): array {
+        if (strtoupper(trim($fleetStatus)) === 'BD') {
+            return [
+                'level' => 'bd',
+                'label' => 'BD',
+                'badge' => 'badge-fleet-bd',
+            ];
+        }
+
+        if (!$hasData || $avgSpeed === null) {
+            return [
+                'level' => 'nodata',
+                'label' => 'No Data',
+                'badge' => 'badge-fleet-nodata',
+            ];
+        }
+
+        if ($avgSpeed >= $goodMin) {
+            return [
+                'level' => 'good',
+                'label' => 'Bagus',
+                'badge' => 'badge-fleet-blue',
+            ];
+        }
+
+        if ($avgSpeed >= $warnMin) {
+            return [
+                'level' => 'warn',
+                'label' => 'Kurang',
+                'badge' => 'badge-fleet-yellow',
+            ];
+        }
+
+        return [
+            'level' => 'under',
+            'label' => 'Under',
+            'badge' => 'badge-fleet-red',
+        ];
+    }
+
+    /**
+     * Simpan atau perbarui satu baris Settingan Fleet beserta daftar HD-nya.
+     */
+    public function saveFleetSetting(array $data, ?int $userId = null): array
+    {
+        $date = Carbon::parse($data['fleet_date'])->format('Y-m-d');
+        $shift = trim((string) ($data['shift'] ?? 'shift1'));
+        $pcCode = strtoupper(trim((string) $data['pc_code']));
+        $posisi = isset($data['posisi']) ? strtoupper(trim((string) $data['posisi'])) : null;
+        $status = strtoupper(trim((string) ($data['status'] ?? 'RFU')));
+        $hdCodes = $this->parseHdCodes($data['hd_codes'] ?? '');
+
+        $deviceIndex = $this->getDeviceIndex();
+
+        $result = DB::transaction(function () use ($data, $date, $shift, $pcCode, $posisi, $status, $hdCodes, $userId, $deviceIndex) {
+            if (!empty($data['id'])) {
+                $fleet = FleetSetting::findOrFail($data['id']);
+                $fleet->update([
+                    'fleet_date'  => $date,
+                    'shift'       => $shift,
+                    'pc_code'     => $pcCode,
+                    'posisi'      => $posisi,
+                    'status'      => $status,
+                    'target_good' => $data['target_good'] ?? null,
+                    'target_warn' => $data['target_warn'] ?? null,
+                    'notes'       => $data['notes'] ?? null,
+                ]);
+            } else {
+                $fleet = FleetSetting::updateOrCreate(
+                    [
+                        'fleet_date' => $date,
+                        'shift'      => $shift,
+                        'pc_code'    => $pcCode,
+                    ],
+                    [
+                        'posisi'      => $posisi,
+                        'status'      => $status,
+                        'target_good' => $data['target_good'] ?? null,
+                        'target_warn' => $data['target_warn'] ?? null,
+                        'notes'       => $data['notes'] ?? null,
+                        'created_by'  => $userId,
+                    ]
+                );
+            }
+
+            $fleet->units()->delete();
+
+            $matchedCount = 0;
+            $unmatchedCodes = [];
+            $now = now();
+            $insertRows = [];
+
+            foreach ($hdCodes as $code) {
+                $matched = $this->matchDevice($code, $deviceIndex);
+                if ($matched) {
+                    $matchedCount++;
+                } else {
+                    $unmatchedCodes[] = $code;
+                }
+                $insertRows[] = [
+                    'fleet_setting_id' => $fleet->id,
+                    'hd_code'          => $code,
+                    'device_id'        => $matched['device_id'] ?? null,
+                    'created_at'       => $now,
+                    'updated_at'       => $now,
+                ];
+            }
+
+            if (!empty($insertRows)) {
+                FleetSettingUnit::insert($insertRows);
+            }
+
+            return [
+                'fleet'           => $fleet->load('units'),
+                'total_units'     => count($hdCodes),
+                'matched_units'   => $matchedCount,
+                'unmatched_codes' => $unmatchedCodes,
+            ];
+        });
+
+        $this->invalidateCache();
+
+        return $result;
+    }
+
+    /**
+     * Salin Settingan Fleet dari tanggal/shift sumber ke tanggal/shift target.
+     */
+    public function copyFromDateShift(string $sourceDate, string $sourceShift, string $targetDate, string $targetShift, ?int $userId = null): int
+    {
+        $srcDate = Carbon::parse($sourceDate)->format('Y-m-d');
+        $dstDate = Carbon::parse($targetDate)->format('Y-m-d');
+
+        $sources = FleetSetting::with('units')
+            ->where('fleet_date', $srcDate)
+            ->where('shift', $sourceShift)
+            ->get();
+
+        if ($sources->isEmpty()) {
+            return 0;
+        }
+
+        $copied = 0;
+        foreach ($sources as $src) {
+            $this->saveFleetSetting([
+                'fleet_date'  => $dstDate,
+                'shift'       => $targetShift,
+                'pc_code'     => $src->pc_code,
+                'posisi'      => $src->posisi,
+                'status'      => $src->status,
+                'target_good' => $src->target_good,
+                'target_warn' => $src->target_warn,
+                'notes'       => $src->notes,
+                'hd_codes'    => $src->units->pluck('hd_code')->toArray(),
+            ], $userId);
+            $copied++;
+        }
+
+        return $copied;
+    }
+
+    /**
+     * Import massal Settingan Fleet dari teks tabular (CSV / copy-paste Excel).
+     * Format per baris: PC_CODE | POSISI | STATUS | DAFTAR_HD
+     * Pemisah kolom mendukung tab (\t), titik koma (;), pipa (|), atau koma jika >=4 kolom.
+     */
+    public function importFromTabularText(string $date, string $shift, string $rawText, ?int $userId = null): array
+    {
+        $lines = preg_split('/\r\n|\r|\n/', trim($rawText)) ?: [];
+        $imported = 0;
+        $unmatchedAll = [];
+        $errors = [];
+
+        foreach ($lines as $idx => $line) {
+            $line = trim($line);
+            if ($line === '') {
+                continue;
+            }
+
+            // Deteksi pemisah kolom utama: tab, pipe, atau titik koma terlebih dahulu
+            if (str_contains($line, "\t")) {
+                $cols = explode("\t", $line);
+            } elseif (str_contains($line, '|')) {
+                $cols = explode('|', $line);
+            } elseif (str_contains($line, ';')) {
+                $cols = explode(';', $line);
+            } else {
+                $cols = explode(',', $line, 4);
+            }
+
+            $cols = array_map('trim', $cols);
+            $pc = strtoupper($cols[0] ?? '');
+
+            // Lewati baris header jika ada
+            if ($idx === 0 && in_array($pc, ['PC', 'EXCA', 'EXCA/PC', 'PC_CODE', 'UNIT PC'], true)) {
+                continue;
+            }
+
+            if ($pc === '') {
+                continue;
+            }
+
+            $posisi = $cols[1] ?? '';
+            $status = strtoupper($cols[2] ?? 'RFU');
+            if (!in_array($status, ['RFU', 'BD', 'STANDBY'], true)) {
+                $status = str_contains($status, 'BD') ? 'BD' : 'RFU';
+            }
+
+            $hdRaw = isset($cols[3]) ? implode(',', array_slice($cols, 3)) : '';
+
+            try {
+                $res = $this->saveFleetSetting([
+                    'fleet_date' => $date,
+                    'shift'      => $shift,
+                    'pc_code'    => $pc,
+                    'posisi'     => $posisi,
+                    'status'     => $status,
+                    'hd_codes'   => $hdRaw,
+                ], $userId);
+                $imported++;
+                foreach ($res['unmatched_codes'] as $u) {
+                    $unmatchedAll[] = "{$pc}: {$u}";
+                }
+            } catch (\Throwable $e) {
+                $errors[] = "Baris " . ($idx + 1) . " ({$pc}): " . $e->getMessage();
+            }
+        }
+
+        return [
+            'imported'        => $imported,
+            'unmatched_codes' => array_values(array_unique($unmatchedAll)),
+            'errors'          => $errors,
+        ];
+    }
+}
