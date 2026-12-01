@@ -31,16 +31,6 @@ Route::middleware(['auth', 'fleet_manager', 'single_session'])->prefix('')->name
     Route::get('/speed-performance', [App\Http\Controllers\Frontend\SpeedPerformanceController::class, 'index'])->name('speed-performance.index');
     Route::match(['get', 'post'], '/speed-performance/data', [App\Http\Controllers\Frontend\SpeedPerformanceController::class, 'getData'])->name('speed-performance.data');
     Route::post('/speed-performance/export', [App\Http\Controllers\Frontend\SpeedPerformanceController::class, 'export'])->name('speed-performance.export');
-
-    // Speed Performance Per PC / Fleet (Settingan Fleet)
-    Route::get('/speed-performance/fleet-data', [App\Http\Controllers\Frontend\SpeedPerformanceController::class, 'getFleetData'])->name('speed-performance.fleet-data');
-    Route::match(['get', 'post'], '/speed-performance/fleet-export', [App\Http\Controllers\Frontend\SpeedPerformanceController::class, 'exportFleet'])->name('speed-performance.fleet-export');
-    Route::get('/speed-performance/fleet-settings', [App\Http\Controllers\Frontend\SpeedPerformanceController::class, 'listFleetSettings'])->name('speed-performance.fleet-settings.list');
-    Route::post('/speed-performance/fleet-settings', [App\Http\Controllers\Frontend\SpeedPerformanceController::class, 'saveFleetSetting'])->name('speed-performance.fleet-settings.save');
-    Route::post('/speed-performance/fleet-settings/import', [App\Http\Controllers\Frontend\SpeedPerformanceController::class, 'importFleetSettings'])->name('speed-performance.fleet-settings.import');
-    Route::post('/speed-performance/fleet-settings/copy', [App\Http\Controllers\Frontend\SpeedPerformanceController::class, 'copyFleetSettings'])->name('speed-performance.fleet-settings.copy');
-    Route::delete('/speed-performance/fleet-settings/{id}', [App\Http\Controllers\Frontend\SpeedPerformanceController::class, 'deleteFleetSetting'])->name('speed-performance.fleet-settings.delete');
-    Route::post('/speed-performance/fleet-thresholds', [App\Http\Controllers\Frontend\SpeedPerformanceController::class, 'saveFleetThresholds'])->name('speed-performance.fleet-thresholds.save');
     
     // Device Management (Read-only) - Hidden, accessible via direct URL only
     Route::get('/device', [DeviceController::class, 'index'])->name('device.index');
