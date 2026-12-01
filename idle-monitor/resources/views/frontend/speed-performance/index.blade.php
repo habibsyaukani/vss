@@ -503,6 +503,16 @@
         cursor: pointer;
         font-size: 13px;
     }
+
+    /* Separate Per-PC Mode vs Per-Unit Mode completely (override Bootstrap .d-flex & hide Sidebar in PC mode) */
+    body.fleet-mode-active .unit-only-control,
+    body.fleet-mode-active .sidebar,
+    body.fleet-mode-active #expandSidebarFab {
+        display: none !important;
+    }
+    body.unit-mode-active .fleet-only-control {
+        display: none !important;
+    }
 </style>
 @endsection
 
@@ -595,6 +605,7 @@
 @endsection
 
 @section('content')
+<script>document.body.classList.add('fleet-mode-active');</script>
 <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-2">
     <div>
         <div class="page-title mb-1">
@@ -604,7 +615,7 @@
         <p class="page-subtitle mb-0">Monitoring performa kecepatan per PC / Fleet berbasis Settingan Fleet dan detail per unit</p>
     </div>
 
-    <div class="threshold-legend" id="thresholdLegendWrap">
+    <div class="threshold-legend fleet-only-control" id="thresholdLegendWrap">
         <span class="text-muted fw-semibold me-1">Threshold:</span>
         <span class="threshold-pill threshold-pill-blue">Bagus &ge; <span id="legendGoodMin">{{ number_format($fleetThresholds['good_min'] ?? 22, 1) }}</span> km/h</span>
         <span class="threshold-pill threshold-pill-yellow">Kurang <span id="legendWarnRange">{{ number_format($fleetThresholds['warn_min'] ?? 18, 1) }}&ndash;{{ number_format(max(($fleetThresholds['good_min'] ?? 22) - 0.1, ($fleetThresholds['warn_min'] ?? 18)), 1) }}</span> km/h</span>
@@ -1178,6 +1189,8 @@ $(document).ready(function() {
     const CSRF_TOKEN = $('meta[name="csrf-token"]').attr('content') || '{{ csrf_token() }}';
 
     let activeMode = 'fleet';
+    document.body.classList.add('fleet-mode-active');
+    document.body.classList.remove('unit-mode-active');
     let unitTableInitialized = false;
     let table;
     let debounceTimer;
@@ -1631,6 +1644,7 @@ $(document).ready(function() {
     function switchMode(mode) {
         activeMode = mode;
         if (mode === 'fleet') {
+            $('body').addClass('fleet-mode-active').removeClass('unit-mode-active');
             $('#tabFleetBtn').addClass('active');
             $('#tabUnitBtn').removeClass('active');
             $('#fleetSection').show();
@@ -1639,6 +1653,7 @@ $(document).ready(function() {
             $('.unit-only-control').hide();
             loadFleetData();
         } else {
+            $('body').addClass('unit-mode-active').removeClass('fleet-mode-active');
             $('#tabUnitBtn').addClass('active');
             $('#tabFleetBtn').removeClass('active');
             $('#fleetSection').hide();
@@ -1702,10 +1717,7 @@ $(document).ready(function() {
                     fleet_status: $('#fleetStatusFilter').val(),
                     color: $('#fleetColorFilter').val(),
                     color_window: $('#fleetColorWindow').val(),
-                    search: $('#fleetSearchInput').val(),
-                    location: $('#locationFilter').val(),
-                    series: $('#seriesFilter').val(),
-                    device_ids: getCompactSidebarDeviceIds()
+                    search: $('#fleetSearchInput').val()
                 }
             });
 
@@ -1915,10 +1927,7 @@ $(document).ready(function() {
             posisi: $('#fleetPosisiFilter').val(),
             color: $('#fleetColorFilter').val(),
             color_window: $('#fleetColorWindow').val(),
-            search: $('#fleetSearchInput').val(),
-            location: $('#locationFilter').val(),
-            series: $('#seriesFilter').val(),
-            device_ids: getCompactSidebarDeviceIds()
+            search: $('#fleetSearchInput').val()
         };
         $.each(payload, function(k, v) {
             $('<input>').attr({ type: 'hidden', name: k, value: v }).appendTo(form);
