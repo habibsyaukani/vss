@@ -904,10 +904,6 @@
                 <option value="bd">BD / Breakdown</option>
                 <option value="nodata">No Data</option>
             </select>
-            <select id="fleetColorWindow" class="form-select form-select-sm" style="min-width: 235px; width: auto;">
-                <option value="5h">Filter Warna: 5 Jam Pertama</option>
-                <option value="3h">Filter Warna: 3 Jam Pertama</option>
-            </select>
             <button type="button" class="btn btn-outline-secondary btn-sm fw-semibold" id="btnResetFleetFilters" style="height: 34px; white-space: nowrap;">
                 <i class="fas fa-undo me-1"></i> Reset Filter
             </button>
@@ -2018,7 +2014,6 @@ $(document).ready(function() {
                     posisi: $('#fleetPosisiFilter').val(),
                     fleet_status: $('#fleetStatusFilter').val(),
                     color: $('#fleetColorFilter').val(),
-                    color_window: $('#fleetColorWindow').val(),
                     search: $('#fleetSearchInput').val()
                 }
             });
@@ -2061,21 +2056,13 @@ $(document).ready(function() {
                 $posSel.val(curPos);
             }
 
-            // Update KPI Cards based on selected Color Window (3h or 5h)
-            const cw = $('#fleetColorWindow').val();
+            // Update KPI Cards (5-hour indicator window)
             $('#kpiTotalPc').text(summary.total_pc ?? 0);
             $('#kpiRfuBd').text(`${summary.rfu_count ?? 0} RFU | ${summary.bd_count ?? 0} BD`);
-            if (cw === '3h') {
-                $('#kpiBlueCount').text(summary.blue_3h ?? 0);
-                $('#kpiYellowCount').text(summary.yellow_3h ?? 0);
-                $('#kpiRedCount').text(summary.red_3h ?? 0);
-                $('#kpiBlueHint').text(`Window 3 jam (${fleetMetaCache.w3_label || '-'})`);
-            } else {
-                $('#kpiBlueCount').text(summary.blue_5h ?? 0);
-                $('#kpiYellowCount').text(summary.yellow_5h ?? 0);
-                $('#kpiRedCount').text(summary.red_5h ?? 0);
-                $('#kpiBlueHint').text(`Window 5 jam (${fleetMetaCache.w5_label || '-'})`);
-            }
+            $('#kpiBlueCount').text(summary.blue_5h ?? 0);
+            $('#kpiYellowCount').text(summary.yellow_5h ?? 0);
+            $('#kpiRedCount').text(summary.red_5h ?? 0);
+            $('#kpiBlueHint').text(`Window 5 jam (${fleetMetaCache.w5_label || '-'})`);
             $('#kpiBdCount').text(summary.bd_count ?? 0);
 
             $('#col3hSub').text(fleetMetaCache.w3_label || '-');
@@ -2226,7 +2213,7 @@ $(document).ready(function() {
             loadFleetData();
         }, 300);
     });
-    $('#fleetPosisiFilter, #fleetStatusFilter, #fleetColorFilter, #fleetColorWindow').on('change', function() {
+    $('#fleetPosisiFilter, #fleetStatusFilter, #fleetColorFilter').on('change', function() {
         fleetPage = 1;
         loadFleetData();
     });
@@ -2235,7 +2222,6 @@ $(document).ready(function() {
         $('#fleetPosisiFilter').val('');
         $('#fleetStatusFilter').val('');
         $('#fleetColorFilter').val('');
-        $('#fleetColorWindow').val('5h');
         fleetSortKey = null;
         fleetSortDir = 'asc';
         fleetPage = 1;
@@ -2334,7 +2320,6 @@ $(document).ready(function() {
             fleet_status: $('#fleetStatusFilter').val(),
             posisi: $('#fleetPosisiFilter').val(),
             color: $('#fleetColorFilter').val(),
-            color_window: $('#fleetColorWindow').val(),
             search: $('#fleetSearchInput').val()
         };
         $.each(payload, function(k, v) {

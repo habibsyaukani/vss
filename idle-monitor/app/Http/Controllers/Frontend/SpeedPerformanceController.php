@@ -490,7 +490,7 @@ class SpeedPerformanceController extends Controller
         if (empty($parsedItems)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Tidak ada baris EXCA / PC yang terbaca dari file atau teks tersebut.',
+                'message' => 'Tidak ada baris EXCA / PC yang memiliki unit hauler dari file atau teks tersebut.',
             ], 422);
         }
 
@@ -530,10 +530,17 @@ class SpeedPerformanceController extends Controller
             auth()->id()
         );
 
+        $skippedEmpty = (int) ($res['skipped_empty'] ?? 0);
+        $msg = "Berhasil mengimpor {$res['imported']} PC yang memiliki unit.";
+        if ($skippedEmpty > 0) {
+            $msg .= " ({$skippedEmpty} PC tanpa unit dilewati)";
+        }
+
         return response()->json([
             'success'         => true,
-            'message'         => "Berhasil mengimpor {$res['imported']} PC.",
+            'message'         => $msg,
             'imported'        => $res['imported'],
+            'skipped_empty'   => $skippedEmpty,
             'unmatched_codes' => $res['unmatched_codes'],
             'errors'          => $res['errors'],
         ]);

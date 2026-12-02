@@ -296,7 +296,8 @@ class FleetSpeedPerformanceService
         $codes = [];
         foreach ($rawItems as $item) {
             $trimmed = trim((string) $item);
-            if ($trimmed === '') {
+            $upper = strtoupper($trimmed);
+            if ($upper === '' || in_array($upper, ['-', '--', '---', 'N/A', 'NA', 'NONE', 'NULL', 'KOSONG'], true)) {
                 continue;
             }
 
@@ -1142,12 +1143,16 @@ class FleetSpeedPerformanceService
                 $status = str_contains($status, 'BD') ? 'BD' : 'RFU';
             }
             $hdRaw = isset($cols[3]) ? implode(',', array_slice($cols, 3)) : '';
+            $hdCodes = $this->parseHdCodes($hdRaw);
+            if (empty($hdCodes)) {
+                continue;
+            }
 
             $parsed[] = [
                 'pc_code'  => $pc,
                 'posisi'   => $posisi,
                 'status'   => $status,
-                'hd_codes' => $this->parseHdCodes($hdRaw),
+                'hd_codes' => $hdCodes,
             ];
         }
 
@@ -1231,7 +1236,10 @@ class FleetSpeedPerformanceService
             }
 
             foreach ($pcColumns as $pcItem) {
-                $pcItem['hd_codes'] = array_values(array_unique($pcItem['hd_codes']));
+                $pcItem['hd_codes'] = $this->parseHdCodes($pcItem['hd_codes']);
+                if (empty($pcItem['hd_codes'])) {
+                    continue;
+                }
                 $parsed[] = $pcItem;
             }
         }
@@ -1242,12 +1250,19 @@ class FleetSpeedPerformanceService
     public function importParsedItems(string $date, string $shift, array $items, ?int $userId = null): array
     {
         $imported = 0;
+        $skippedEmpty = 0;
         $unmatchedAll = [];
         $errors = [];
 
         foreach ($items as $idx => $item) {
             $pc = strtoupper(trim((string) ($item['pc_code'] ?? '')));
             if ($pc === '') continue;
+
+            $hdCodes = $this->parseHdCodes($item['hd_codes'] ?? []);
+            if (empty($hdCodes)) {
+                $skippedEmpty++;
+                continue;
+            }
 
             try {
                 $res = $this->saveFleetSetting([
@@ -1256,7 +1271,7 @@ class FleetSpeedPerformanceService
                     'pc_code'    => $pc,
                     'posisi'     => $item['posisi'] ?? '',
                     'status'     => $item['status'] ?? 'RFU',
-                    'hd_codes'   => $item['hd_codes'] ?? [],
+                    'hd_codes'   => $hdCodes,
                 ], $userId);
                 $imported++;
                 foreach ($res['unmatched_codes'] as $u) {
@@ -1269,6 +1284,7 @@ class FleetSpeedPerformanceService
 
         return [
             'imported'        => $imported,
+            'skipped_empty'   => $skippedEmpty,
             'unmatched_codes' => array_values(array_unique($unmatchedAll)),
             'errors'          => $errors,
         ];
