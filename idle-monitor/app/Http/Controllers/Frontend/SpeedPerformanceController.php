@@ -359,11 +359,12 @@ class SpeedPerformanceController extends Controller
 
         $date = $request->input('date', date('Y-m-d'));
         $shift = $request->input('shift', 'shift1');
+        $target = $this->fleetService->resolveManagedShiftTarget($date, $shift);
         $deviceIndex = $this->fleetService->getDeviceIndex();
 
         $settings = FleetSetting::with('units')
-            ->where('fleet_date', $date)
-            ->where('shift', $shift)
+            ->where('fleet_date', $target['date'])
+            ->where('shift', $target['shift'])
             ->orderBy('pc_code')
             ->get()
             ->map(function (FleetSetting $fleet) use ($deviceIndex) {
@@ -403,9 +404,11 @@ class SpeedPerformanceController extends Controller
         );
 
         return response()->json([
-            'success' => true,
-            'data'    => $settings,
-            'catalog' => $catalog,
+            'success'      => true,
+            'target_date'  => $target['date'],
+            'target_shift' => $target['shift'],
+            'data'         => $settings,
+            'catalog'      => $catalog,
         ]);
     }
 
@@ -426,6 +429,10 @@ class SpeedPerformanceController extends Controller
             'notes'       => 'nullable|string|max:1000',
             'hd_codes'    => 'nullable|string|max:5000',
         ]);
+
+        $target = $this->fleetService->resolveManagedShiftTarget($validated['fleet_date'], $validated['shift']);
+        $validated['fleet_date'] = $target['date'];
+        $validated['shift'] = $target['shift'];
 
         $res = $this->fleetService->saveFleetSetting($validated, auth()->id());
 
@@ -523,9 +530,11 @@ class SpeedPerformanceController extends Controller
             ]);
         }
 
+        $target = $this->fleetService->resolveManagedShiftTarget($validated['fleet_date'], $validated['shift']);
+
         $res = $this->fleetService->importParsedItems(
-            $validated['fleet_date'],
-            $validated['shift'],
+            $target['date'],
+            $target['shift'],
             $parsedItems,
             auth()->id()
         );
@@ -555,11 +564,13 @@ class SpeedPerformanceController extends Controller
             'target_shift' => 'required|string|max:32',
         ]);
 
+        $target = $this->fleetService->resolveManagedShiftTarget($validated['target_date'], $validated['target_shift']);
+
         $copied = $this->fleetService->copyFromDateShift(
             $validated['source_date'],
             $validated['source_shift'],
-            $validated['target_date'],
-            $validated['target_shift'],
+            $target['date'],
+            $target['shift'],
             auth()->id()
         );
 

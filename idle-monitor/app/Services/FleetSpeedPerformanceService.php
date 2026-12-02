@@ -589,6 +589,61 @@ class FleetSpeedPerformanceService
         ];
     }
 
+    public function getParentShiftCandidates(string $date, string $shift): array
+    {
+        $baseDate = Carbon::parse($date)->format('Y-m-d');
+        $prevDate = Carbon::parse($baseDate)->subDay()->format('Y-m-d');
+
+        // Sub-filter jam operasional mewarisi Settingan Fleet shift induknya:
+        // - Pagi (07:00-12:00) & Siang (12:00-19:00) -> Shift 1 tanggal tersebut
+        // - Malam (19:00-00:00) -> Shift 2 tanggal tersebut
+        // - Dini Hari (00:00-07:00) -> Shift 2 hari sebelumnya (lalu Shift 2 tanggal sama)
+        return match ($shift) {
+            'op_pagi', 'op_siang' => [
+                ['date' => $baseDate, 'shift' => 'shift1'],
+            ],
+            'op_malam' => [
+                ['date' => $baseDate, 'shift' => 'shift2'],
+            ],
+            'op_dini_hari' => [
+                ['date' => $prevDate, 'shift' => 'shift2'],
+                ['date' => $baseDate, 'shift' => 'shift2'],
+            ],
+            'full' => [
+                ['date' => $baseDate, 'shift' => 'shift1'],
+                ['date' => $baseDate, 'shift' => 'shift2'],
+            ],
+            default => [],
+        };
+    }
+
+    public function resolveManagedShiftTarget(string $date, string $shift): array
+    {
+        $baseDate = Carbon::parse($date)->format('Y-m-d');
+        $normalizedShift = trim((string) $shift);
+
+        if (in_array($normalizedShift, ['shift1', 'shift2'], true)) {
+            return ['date' => $baseDate, 'shift' => $normalizedShift];
+        }
+
+        $candidates = $this->getParentShiftCandidates($baseDate, $normalizedShift);
+        if (empty($candidates)) {
+            return ['date' => $baseDate, 'shift' => 'shift1'];
+        }
+
+        foreach ($candidates as $cand) {
+            if (FleetSetting::where('fleet_date', $cand['date'])->where('shift', $cand['shift'])->exists()) {
+                return $cand;
+            }
+        }
+
+        if (FleetSetting::where('fleet_date', $baseDate)->where('shift', $normalizedShift)->exists()) {
+            return ['date' => $baseDate, 'shift' => $normalizedShift];
+        }
+
+        return $candidates[0];
+    }
+
     private function resolveFleetsForWindows(array $windows): array
     {
         $date = $windows['date'];
@@ -609,23 +664,7 @@ class FleetSpeedPerformanceService
             ];
         }
 
-        // Fallback ke Settingan Fleet shift induk ketika pengguna memilih sub-filter jam operasional:
-        // - Pagi (07:00-12:00) & Siang (12:00-19:00) mengikuti Shift 1 tanggal tersebut
-        // - Malam (19:00-00:00) mengikuti Shift 2 tanggal tersebut
-        // - Dini Hari (00:00-07:00) mengikuti Shift 2 hari sebelumnya (lalu Shift 2 tanggal sama bila ada)
-        $candidates = match ($shift) {
-            'op_pagi', 'op_siang' => [
-                ['date' => $date, 'shift' => 'shift1'],
-            ],
-            'op_malam' => [
-                ['date' => $date, 'shift' => 'shift2'],
-            ],
-            'op_dini_hari' => [
-                ['date' => Carbon::parse($date)->subDay()->format('Y-m-d'), 'shift' => 'shift2'],
-                ['date' => $date, 'shift' => 'shift2'],
-            ],
-            default => [],
-        };
+        $candidates = $this->getParentShiftCandidates($date, $shift);
 
         foreach ($candidates as $cand) {
             $fallback = FleetSetting::with('units')
