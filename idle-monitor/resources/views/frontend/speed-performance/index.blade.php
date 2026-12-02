@@ -890,19 +890,11 @@
             <select id="fleetPosisiFilter" class="form-select form-select-sm" style="min-width: 165px; width: auto;">
                 <option value="">Semua Posisi</option>
             </select>
-            <select id="fleetStatusFilter" class="form-select form-select-sm" style="min-width: 150px; width: auto;">
-                <option value="">Semua Status</option>
-                <option value="RFU">RFU</option>
-                <option value="BD">BD</option>
-                <option value="STANDBY">STANDBY</option>
-            </select>
             <select id="fleetColorFilter" class="form-select form-select-sm" style="min-width: 175px; width: auto;">
                 <option value="">Semua Indikator</option>
                 <option value="good">Bagus (Biru)</option>
                 <option value="warn">Kurang (Kuning)</option>
                 <option value="under">Under (Merah)</option>
-                <option value="bd">BD / Breakdown</option>
-                <option value="nodata">No Data</option>
             </select>
             <button type="button" class="btn btn-outline-secondary btn-sm fw-semibold" id="btnResetFleetFilters" style="height: 34px; white-space: nowrap;">
                 <i class="fas fa-undo me-1"></i> Reset Filter
@@ -2009,7 +2001,6 @@ $(document).ready(function() {
                     date: $('#filterDate').val(),
                     shift: $('#filterShift').val(),
                     posisi: $('#fleetPosisiFilter').val(),
-                    fleet_status: $('#fleetStatusFilter').val(),
                     color: $('#fleetColorFilter').val(),
                     search: $('#fleetSearchInput').val()
                 }
@@ -2211,14 +2202,13 @@ $(document).ready(function() {
             loadFleetData();
         }, 300);
     });
-    $('#fleetPosisiFilter, #fleetStatusFilter, #fleetColorFilter').on('change', function() {
+    $('#fleetPosisiFilter, #fleetColorFilter').on('change', function() {
         fleetPage = 1;
         loadFleetData();
     });
     $('#btnResetFleetFilters').on('click', function() {
         $('#fleetSearchInput').val('');
         $('#fleetPosisiFilter').val('');
-        $('#fleetStatusFilter').val('');
         $('#fleetColorFilter').val('');
         fleetSortKey = null;
         fleetSortDir = 'asc';
@@ -2315,7 +2305,6 @@ $(document).ready(function() {
             _token: CSRF_TOKEN,
             date: $('#filterDate').val(),
             shift: $('#filterShift').val(),
-            fleet_status: $('#fleetStatusFilter').val(),
             posisi: $('#fleetPosisiFilter').val(),
             color: $('#fleetColorFilter').val(),
             search: $('#fleetSearchInput').val()
