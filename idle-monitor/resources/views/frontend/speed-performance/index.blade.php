@@ -915,10 +915,10 @@
     <div class="alert alert-light border d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3" id="fleetEmptyState" style="display: none !important; border-radius: 10px;">
         <div>
             <div class="fw-bold text-dark"><i class="fas fa-info-circle text-primary me-1"></i> Belum ada Settingan Fleet untuk tanggal &amp; shift ini</div>
-            <div class="small text-muted">Klik <strong>Kelola Settingan Fleet</strong> untuk upload Excel Settingan Fleet, salin dari shift sebelumnya, atau pilih unit langsung dari database.</div>
+            <div class="small text-muted">Klik <strong>Kelola Settingan Fleet</strong> untuk upload Excel Settingan Fleet atau salin dari shift sebelumnya.</div>
         </div>
-        <button type="button" class="btn btn-primary btn-sm fw-semibold" id="btnEmptyOpenSetting">
-            <i class="fas fa-plus me-1"></i> Input Settingan Fleet
+        <button type="button" class="btn btn-success btn-sm fw-semibold" id="btnEmptyOpenSetting">
+            <i class="fas fa-file-excel me-1"></i> Import Settingan Fleet
         </button>
     </div>
 
@@ -1107,7 +1107,7 @@
                 <div class="alert alert-primary py-2 px-3 small mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                     <div>
                         <i class="fas fa-lightbulb me-1"></i>
-                        <strong>Kelola Settingan Fleet:</strong> Navigasi cepat antar <strong>Daftar Tersimpan</strong>, <strong>Form 1 PC (Unit DB)</strong>, atau <strong>Import Excel / Salin Shift</strong>.
+                        <strong>Kelola Settingan Fleet:</strong> Upload file Excel atau salin dari shift lain di tab <strong>Import Excel / Salin Shift</strong>, lalu pantau di <strong>Daftar Tersimpan</strong>.
                     </div>
                     <button type="button" class="btn btn-sm btn-outline-primary bg-white fw-semibold" id="btnReloadSettingList">
                         <i class="fas fa-sync-alt me-1"></i> Muat Ulang Daftar
@@ -1116,14 +1116,11 @@
 
                 <!-- Sub-Tab Navigation Inside Modal -->
                 <div class="fleet-modal-tabs" id="fleetModalNav">
-                    <button type="button" class="fleet-modal-tab-btn active" data-modal-tab="list" id="btnModalTabList">
-                        <i class="fas fa-list me-1"></i> Daftar Tersimpan (<span id="savedFleetCount">0</span> PC)
-                    </button>
-                    <button type="button" class="fleet-modal-tab-btn" data-modal-tab="form" id="btnModalTabForm">
-                        <i class="fas fa-plus-circle me-1"></i> Input / Edit 1 PC (Database)
-                    </button>
-                    <button type="button" class="fleet-modal-tab-btn" data-modal-tab="import" id="btnModalTabImport">
+                    <button type="button" class="fleet-modal-tab-btn active" data-modal-tab="import" id="btnModalTabImport">
                         <i class="fas fa-file-excel me-1"></i> Import Excel / Salin Shift
+                    </button>
+                    <button type="button" class="fleet-modal-tab-btn" data-modal-tab="list" id="btnModalTabList">
+                        <i class="fas fa-list me-1"></i> Daftar Tersimpan (<span id="savedFleetCount">0</span> PC)
                     </button>
                 </div>
 
@@ -1134,8 +1131,8 @@
                             <div class="d-flex flex-wrap align-items-center gap-2">
                                 <input type="text" id="savedFleetSearchInput" class="form-control form-control-sm" style="min-width: 220px;" placeholder="Cari EXCA/PC, posisi, atau no unit...">
                             </div>
-                            <button type="button" class="btn btn-primary btn-sm fw-semibold" id="btnModalGoAddPc">
-                                <i class="fas fa-plus me-1"></i> Tambah PC Baru
+                            <button type="button" class="btn btn-success btn-sm fw-semibold" id="btnModalGoImport">
+                                <i class="fas fa-file-excel me-1"></i> Import Excel / Salin Shift
                             </button>
                         </div>
                         <div class="table-responsive">
@@ -2670,9 +2667,8 @@ $(document).ready(function() {
     $('#fleetModalNav').on('click', '.fleet-modal-tab-btn', function() {
         switchFleetModalTab($(this).data('modal-tab'));
     });
-    $('#btnModalGoAddPc').on('click', function() {
-        resetSingleFleetForm();
-        switchFleetModalTab('form');
+    $('#btnModalGoImport').on('click', function() {
+        switchFleetModalTab('import');
     });
     $('#btnBackToSavedList').on('click', function() {
         switchFleetModalTab('list');
@@ -2688,8 +2684,8 @@ $(document).ready(function() {
         renderSavedFleetTable();
     });
 
-    $('#btnOpenFleetSetting').on('click', () => openFleetSettingModal('list'));
-    $('#btnEmptyOpenSetting').on('click', () => openFleetSettingModal('form'));
+    $('#btnOpenFleetSetting').on('click', () => openFleetSettingModal('import'));
+    $('#btnEmptyOpenSetting').on('click', () => openFleetSettingModal('import'));
     $('#btnReloadSettingList').on('click', loadSavedFleetSettings);
     $('#btnResetFleetForm').on('click', resetSingleFleetForm);
     $('#btnTogglePasteArea').on('click', function() { $('#pasteMatrixWrap').slideToggle(150); });
