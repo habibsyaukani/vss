@@ -131,8 +131,8 @@ class SpeedPerformanceController extends Controller
             });
             $timeLabel = $date . "\n19:00 - 07:00\nSHIFT 2";
         } elseif ($shift === 'op_malam') {
-            $query->where('record_date', $date)->whereBetween('record_hour', [18, 23]);
-            $timeLabel = $date . "\n18:00 - 23:59\nOP. MALAM";
+            $query->where('record_date', $date)->whereBetween('record_hour', [19, 23]);
+            $timeLabel = $date . "\n19:00 - 00:00\nOP. MALAM";
         } elseif ($shift === 'op_dini_hari') {
             $query->where('record_date', $date)->whereBetween('record_hour', [0, 6]);
             $timeLabel = $date . "\n00:00 - 07:00\nOP. DINI HARI";
@@ -140,8 +140,8 @@ class SpeedPerformanceController extends Controller
             $query->where('record_date', $date)->whereBetween('record_hour', [7, 11]);
             $timeLabel = $date . "\n07:00 - 12:00\nOP. PAGI";
         } elseif ($shift === 'op_siang') {
-            $query->where('record_date', $date)->whereBetween('record_hour', [12, 17]);
-            $timeLabel = $date . "\n12:00 - 18:00\nOP. SIANG";
+            $query->where('record_date', $date)->whereBetween('record_hour', [12, 18]);
+            $timeLabel = $date . "\n12:00 - 19:00\nOP. SIANG";
         } else {
             $query->where('record_date', $date);
             $timeLabel = $date . "\n00:00 - 23:59\nFULL DAY";
@@ -261,8 +261,8 @@ class SpeedPerformanceController extends Controller
             });
             $timeLabel = "Shift 2 (19:00 - 07:00)";
         } elseif ($shift === 'op_malam') {
-            $query->where('record_date', $date)->whereBetween('record_hour', [18, 23]);
-            $timeLabel = "Operasional Malam (18:00 - 23:59)";
+            $query->where('record_date', $date)->whereBetween('record_hour', [19, 23]);
+            $timeLabel = "Operasional Malam (19:00 - 00:00)";
         } elseif ($shift === 'op_dini_hari') {
             $query->where('record_date', $date)->whereBetween('record_hour', [0, 6]);
             $timeLabel = "Operasional Dini Hari (00:00 - 07:00)";
@@ -270,8 +270,8 @@ class SpeedPerformanceController extends Controller
             $query->where('record_date', $date)->whereBetween('record_hour', [7, 11]);
             $timeLabel = "Operasional Pagi (07:00 - 12:00)";
         } elseif ($shift === 'op_siang') {
-            $query->where('record_date', $date)->whereBetween('record_hour', [12, 17]);
-            $timeLabel = "Operasional Siang (12:00 - 18:00)";
+            $query->where('record_date', $date)->whereBetween('record_hour', [12, 18]);
+            $timeLabel = "Operasional Siang (12:00 - 19:00)";
         } else {
             $query->where('record_date', $date);
             $timeLabel = "Full Day (00:00 - 23:59)";

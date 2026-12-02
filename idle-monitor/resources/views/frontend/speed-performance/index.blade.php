@@ -763,10 +763,10 @@
             <select id="filterShift" class="shift-select" style="min-width: 195px;">
                 <option value="shift1">Shift 1 (07:00 - 19:00)</option>
                 <option value="shift2">Shift 2 (19:00 - 07:00)</option>
-                <option value="op_malam">Operasional Malam (18:00 - 23:59)</option>
+                <option value="op_malam">Operasional Malam (19:00 - 00:00)</option>
                 <option value="op_dini_hari">Operasional Dini Hari (00:00 - 07:00)</option>
                 <option value="op_pagi">Operasional Pagi (07:00 - 12:00)</option>
-                <option value="op_siang">Operasional Siang (12:00 - 18:00)</option>
+                <option value="op_siang">Operasional Siang (12:00 - 19:00)</option>
             </select>
         </div>
         <div class="filter-group-date unit-only-control" style="display: none;">
@@ -1776,10 +1776,10 @@ $(document).ready(function() {
         'full': [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23],
         'shift1': [7,8,9,10,11,12,13,14,15,16,17,18],
         'shift2': [19,20,21,22,23,0,1,2,3,4,5,6],
-        'op_malam': [18,19,20,21,22,23],
+        'op_malam': [19,20,21,22,23],
         'op_dini_hari': [0,1,2,3,4,5,6],
         'op_pagi': [7,8,9,10,11],
-        'op_siang': [12,13,14,15,16,17]
+        'op_siang': [12,13,14,15,16,17,18]
     };
 
     function updateHourDropdown() {
@@ -2027,7 +2027,10 @@ $(document).ready(function() {
 
             $('#col3hSub').text(fleetMetaCache.w3_label || '-');
             $('#col5hSub').text(fleetMetaCache.w5_label || '-');
-            $('#fleetWindowLabel').text(`${String(fleetMetaCache.shift_label || '-').toUpperCase()} | 3J: ${fleetMetaCache.w3_label || '-'} | 5J: ${fleetMetaCache.w5_label || '-'}`);
+            const inheritedNote = fleetMetaCache.setting_inherited && fleetMetaCache.setting_source
+                ? ` | Sumber Fleet: ${fleetMetaCache.setting_source}`
+                : '';
+            $('#fleetWindowLabel').text(`${String(fleetMetaCache.shift_label || '-').toUpperCase()} | 3J: ${fleetMetaCache.w3_label || '-'} | 5J: ${fleetMetaCache.w5_label || '-'}${inheritedNote}`);
 
             // Toggle empty banner
             if (!fleetMetaCache.has_settings) {

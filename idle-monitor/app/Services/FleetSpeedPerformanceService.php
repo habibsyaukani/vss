@@ -281,16 +281,16 @@ class FleetSpeedPerformanceService
                 $shiftLabel = 'OP. PAGI (07:00 - 12:00)';
                 break;
             case 'op_siang':
-                foreach (range(12, 17) as $h) {
+                foreach (range(12, 18) as $h) {
                     $slots[] = ['date' => $baseDate, 'hour' => $h];
                 }
-                $shiftLabel = 'OP. SIANG (12:00 - 18:00)';
+                $shiftLabel = 'OP. SIANG (12:00 - 19:00)';
                 break;
             case 'op_malam':
-                foreach (range(18, 23) as $h) {
+                foreach (range(19, 23) as $h) {
                     $slots[] = ['date' => $baseDate, 'hour' => $h];
                 }
-                $shiftLabel = 'OP. MALAM (18:00 - 23:59)';
+                $shiftLabel = 'OP. MALAM (19:00 - 00:00)';
                 break;
             case 'op_dini_hari':
                 foreach (range(0, 6) as $h) {
@@ -364,9 +364,10 @@ class FleetSpeedPerformanceService
         $windows = $this->resolveShiftWindows($date, $shift);
         $thresholds = $this->getThresholds();
         $version = (int) Cache::get(self::CACHE_VERSION_KEY, 1);
-        $cacheKey = "fleet_perf_v{$version}_{$windows['date']}_{$shift}";
+        $cacheTtl = ($windows['shift_progress'] === 'running') ? 15 : 60;
+        $cacheKey = "fleet_perf_v3_{$version}_{$windows['date']}_{$shift}";
 
-        $basePayload = Cache::remember($cacheKey, 60, function () use ($windows, $thresholds) {
+        $basePayload = Cache::remember($cacheKey, $cacheTtl, function () use ($windows, $thresholds) {
             return $this->buildFleetPerformance($windows, $thresholds);
         });
 
@@ -505,26 +506,90 @@ class FleetSpeedPerformanceService
         ];
     }
 
-    private function buildFleetPerformance(array $windows, array $thresholds): array
+    private function resolveFleetsForWindows(array $windows): array
     {
+        $date = $windows['date'];
+        $shift = $windows['shift'];
+
         $fleets = FleetSetting::with('units')
-            ->where('fleet_date', $windows['date'])
-            ->where('shift', $windows['shift'])
+            ->where('fleet_date', $date)
+            ->where('shift', $shift)
             ->orderBy('pc_code')
             ->get();
+
+        if ($fleets->isNotEmpty()) {
+            return [
+                'fleets'       => $fleets,
+                'source_date'  => $date,
+                'source_shift' => $shift,
+                'inherited'    => false,
+            ];
+        }
+
+        // Fallback ke Settingan Fleet shift induk ketika pengguna memilih sub-filter jam operasional:
+        // - Pagi (07:00-12:00) & Siang (12:00-19:00) mengikuti Shift 1 tanggal tersebut
+        // - Malam (19:00-00:00) mengikuti Shift 2 tanggal tersebut
+        // - Dini Hari (00:00-07:00) mengikuti Shift 2 hari sebelumnya (lalu Shift 2 tanggal sama bila ada)
+        $candidates = match ($shift) {
+            'op_pagi', 'op_siang' => [
+                ['date' => $date, 'shift' => 'shift1'],
+            ],
+            'op_malam' => [
+                ['date' => $date, 'shift' => 'shift2'],
+            ],
+            'op_dini_hari' => [
+                ['date' => Carbon::parse($date)->subDay()->format('Y-m-d'), 'shift' => 'shift2'],
+                ['date' => $date, 'shift' => 'shift2'],
+            ],
+            default => [],
+        };
+
+        foreach ($candidates as $cand) {
+            $fallback = FleetSetting::with('units')
+                ->where('fleet_date', $cand['date'])
+                ->where('shift', $cand['shift'])
+                ->orderBy('pc_code')
+                ->get();
+
+            if ($fallback->isNotEmpty()) {
+                return [
+                    'fleets'       => $fallback,
+                    'source_date'  => $cand['date'],
+                    'source_shift' => $cand['shift'],
+                    'inherited'    => true,
+                ];
+            }
+        }
+
+        return [
+            'fleets'       => $fleets,
+            'source_date'  => $date,
+            'source_shift' => $shift,
+            'inherited'    => false,
+        ];
+    }
+
+    private function buildFleetPerformance(array $windows, array $thresholds): array
+    {
+        $resolvedFleets = $this->resolveFleetsForWindows($windows);
+        $fleets = $resolvedFleets['fleets'];
 
         $positions = $fleets->pluck('posisi')->filter()->unique()->values()->all();
 
         $meta = [
-            'date'           => $windows['date'],
-            'shift'          => $windows['shift'],
-            'shift_label'    => $windows['shift_label'],
-            'w3_label'       => $windows['w3_label'],
-            'w5_label'       => $windows['w5_label'],
-            'w3_progress'    => $windows['w3_progress'],
-            'w5_progress'    => $windows['w5_progress'],
-            'shift_progress' => $windows['shift_progress'],
-            'has_settings'   => $fleets->isNotEmpty(),
+            'date'              => $windows['date'],
+            'shift'             => $windows['shift'],
+            'shift_label'       => $windows['shift_label'],
+            'w3_label'          => $windows['w3_label'],
+            'w5_label'          => $windows['w5_label'],
+            'w3_progress'       => $windows['w3_progress'],
+            'w5_progress'       => $windows['w5_progress'],
+            'shift_progress'    => $windows['shift_progress'],
+            'has_settings'      => $fleets->isNotEmpty(),
+            'setting_inherited' => $resolvedFleets['inherited'],
+            'setting_source'    => $resolvedFleets['inherited']
+                ? strtoupper($resolvedFleets['source_shift']) . ' (' . $resolvedFleets['source_date'] . ')'
+                : null,
         ];
 
         if ($fleets->isEmpty()) {
@@ -746,29 +811,30 @@ class FleetSpeedPerformanceService
             $shiftSlotKeys = $this->slotKeySet($windows['slots']);
 
             if (isset($shiftSlotKeys[$currentSlotKey])) {
-                $alreadyHasCurrentHour = false;
-                foreach ($indexed as $slots) {
-                    if (isset($slots[$currentSlotKey])) {
-                        $alreadyHasCurrentHour = true;
-                        break;
+                // Cek per device (bukan global boolean) supaya unit yang baru masuk jam berjalan
+                // (misal beberapa menit awal sesi Pagi/Siang) tetap langsung tampil meski sebagian unit sudah rollup
+                $missingDeviceIds = [];
+                foreach ($deviceIds as $did) {
+                    $sDid = (string) $did;
+                    if (!isset($indexed[$sDid][$currentSlotKey])) {
+                        $missingDeviceIds[] = $sDid;
                     }
                 }
 
-                if (!$alreadyHasCurrentHour) {
+                if (!empty($missingDeviceIds)) {
                     $hourStart = $now->copy()->startOfHour()->format('Y-m-d H:i:s');
                     $hourEnd = $now->format('Y-m-d H:i:s');
 
-                    $realtimeRows = GpsTrackRaw::from(DB::raw('gps_tracks_raw FORCE INDEX (gps_tracks_raw_gps_time_index)'))
-                        ->select(
+                    $realtimeRows = GpsTrackRaw::select(
                             'device_id',
                             DB::raw('MAX(COALESCE(speed_decimal, speed)) as max_speed'),
                             DB::raw('SUM(COALESCE(speed_decimal, speed)) as sum_speed'),
                             DB::raw('COUNT(*) as total_records')
                         )
-                        ->whereIn('device_id', $deviceIds)
+                        ->whereIn('device_id', $missingDeviceIds)
                         ->where('gps_time', '>=', $hourStart)
                         ->where('gps_time', '<=', $hourEnd)
-                        ->where('speed', '>', 0)
+                        ->whereRaw('COALESCE(speed_decimal, speed) > 0')
                         ->groupBy('device_id')
                         ->get();
 
