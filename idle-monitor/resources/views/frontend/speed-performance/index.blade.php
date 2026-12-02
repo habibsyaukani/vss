@@ -37,6 +37,35 @@
         background-color: #0b1a30;
         color: white;
     }
+    .sidebar .search-box {
+        position: relative;
+    }
+    .sidebar .search-box i {
+        position: absolute;
+        left: 12px;
+        top: 10px;
+        color: #adb5bd;
+        font-size: 14px;
+        pointer-events: none;
+    }
+    .sidebar .search-box input {
+        padding-left: 35px;
+        border-radius: 6px;
+        font-size: 13px;
+        border: 1px solid rgba(255,255,255,0.1);
+        background-color: rgba(255,255,255,0.05);
+        color: white;
+    }
+    .sidebar .search-box input:focus {
+        border-color: #3b82f6;
+        background-color: rgba(255,255,255,0.1);
+        color: white;
+        box-shadow: none;
+        outline: none;
+    }
+    .sidebar .search-box input::placeholder {
+        color: #64748b;
+    }
     .modal .form-select-sm,
     .modal .form-control-sm,
     .modal .form-select,
@@ -637,6 +666,14 @@
 
 @section('sidebar')
 <!-- Device Filter Search -->
+<div class="filter-section px-4 py-3">
+    <div class="filter-label">DEVICE FILTER</div>
+    <div class="search-box">
+        <i class="fas fa-search"></i>
+        <input type="search" class="form-control" id="deviceSearch" placeholder="Search device...">
+    </div>
+</div>
+
 <!-- Location Filter -->
 <div class="filter-section px-4 py-3">
     <div class="filter-label">LOCATION</div>
@@ -1629,131 +1666,147 @@ $(document).ready(function() {
         updateSelectedCounter();
     });
 
-    // ---- Sidebar Filter Logic (Location & Series only) ----
+    // ---- Sidebar Filter Logic (Search, Location & Series) ----
+    let sidebarSearchTimer;
     function filterTree() {
+        let searchQuery = ($('#deviceSearch').val() || '').toLowerCase().trim();
+        let normQuery = searchQuery.replace(/[\s\.-]/g, '');
         let location = $('#locationFilter').val();
         let series = $('#seriesFilter').val();
 
-        // Jika kedua filter kosong → tampilkan SEMUA
-        if (!location && !series) {
+        $('.tree-child').css({ 'background-color': '', 'padding': '', 'border-radius': '', 'margin': '' });
+
+        // Jika semua filter kosong -> tampilkan SEMUA
+        if (!searchQuery && !location && !series) {
             $('.tree-child').attr('style', 'display: flex !important');
             $('.tree-item').attr('style', 'display: list-item !important');
             $('.tree-parent').attr('style', 'display: flex !important');
-            
-            // Reset children containers
+
             $('.tree-view > .tree-item > .tree-children > .tree-item > .tree-children').each(function() {
                 let $children = $(this);
                 let $parent = $children.prev('.tree-parent');
-                if ($parent.hasClass('open')) {
-                    $children.css('display', 'block');
-                } else {
-                    $children.css('display', '');
-                }
+                $children.css('display', $parent.hasClass('open') ? 'block' : '');
             });
-            
-            // Reset group counters
+
             $('.tree-view > .tree-item > .tree-children > .tree-item').each(function() {
                 let $groupItem = $(this);
                 let total = $groupItem.find('> .tree-children > .tree-child').length;
-                let $counter = $groupItem.find('> .tree-parent .group-count');
-                $counter.html(`(${total}|<span style="color: #16a34a; font-weight: 700;">${total}</span>)`);
+                let checkedCount = $groupItem.find('> .tree-children > .tree-child .device-checkbox:checked').length;
+                $groupItem.find('> .tree-parent .group-count')
+                    .html(`(${total}|<span style="color: #4ade80; font-weight: 700;">${checkedCount}</span>)`);
             });
-            
-            // Update master counter
-            let totalDevices = $('.tree-child').length;
-            let $masterCounter = $('.tree-view > .tree-item > .tree-parent .group-count').eq(0);
-            $masterCounter.html(`(${totalDevices}|<span style="color: #16a34a; font-weight: 700;">${totalDevices}</span>)`);
-            
+
+            updateSelectedCounter();
             return;
         }
 
         let totalMatches = 0;
-        
-        // First, hide all devices
-        $('.tree-child').each(function() {
-            $(this).attr('style', 'display: none !important');
-        });
-        
-        // Show only devices that match filter
+        let totalCheckedMatches = 0;
+
         $('.tree-child').each(function() {
             let $treeChild = $(this);
-            let deviceLocation = $treeChild.data('location') || '';
-            let deviceSeries = $treeChild.data('series') || '';
+            let deviceName = ($treeChild.data('device-name') || $treeChild.find('span').text() || '').toString().toLowerCase();
+            let normDevName = deviceName.replace(/[\s\.-]/g, '');
+            let deviceLocation = ($treeChild.data('location') || '').toString();
+            let deviceSeries = ($treeChild.data('series') || '').toString();
             let shouldShow = true;
-            
-            // Check location match
-            if (location) {
+
+            if (searchQuery && !deviceName.includes(searchQuery) && !normDevName.includes(normQuery)) {
+                shouldShow = false;
+            }
+
+            if (location && shouldShow) {
                 let normLoc = location.trim().toUpperCase().replace(/[\s\.-]/g, '');
                 let normDevLoc = deviceLocation.trim().toUpperCase().replace(/[\s\.-]/g, '');
                 if (normDevLoc !== normLoc && !normDevLoc.includes(normLoc)) {
                     shouldShow = false;
                 }
             }
-            
-            // Check series match  
+
             if (series && shouldShow) {
                 let normalizedSelected = series.trim().toUpperCase().replace(/[\s\.-]/g, '');
                 let normalizedDevice = deviceSeries.trim().toUpperCase().replace(/[\s\.-]/g, '');
-                
+
                 if (normalizedSelected === 'VOLVO' || normalizedSelected === 'DTVOLVO') {
                     if (!normalizedDevice.includes('VOLVO')) {
                         shouldShow = false;
                     }
-                } else {
-                    if (normalizedDevice !== normalizedSelected && !normalizedDevice.includes(normalizedSelected)) {
-                        shouldShow = false;
-                    }
+                } else if (normalizedDevice !== normalizedSelected && !normalizedDevice.includes(normalizedSelected)) {
+                    shouldShow = false;
                 }
             }
-            
+
             if (shouldShow) {
                 $treeChild.attr('style', 'display: flex !important');
+                if (searchQuery !== '') {
+                    $treeChild.css({
+                        'background-color': 'rgba(59, 130, 246, 0.22)',
+                        'padding': '6px 8px',
+                        'border-radius': '6px',
+                        'margin': '2px 0'
+                    });
+                }
                 totalMatches++;
+                if ($treeChild.find('.device-checkbox').is(':checked')) {
+                    totalCheckedMatches++;
+                }
+            } else {
+                $treeChild.attr('style', 'display: none !important');
             }
         });
-        
-        // Hide/show groups based on visible devices
-        let visibleGroups = 0;
+
         $('.tree-view > .tree-item > .tree-children > .tree-item').each(function() {
             let $groupItem = $(this);
-            let $groupChildren = $groupItem.find('> .tree-children > .tree-child');
+            let $groupParent = $groupItem.find('> .tree-parent');
+            let $children = $groupItem.find('> .tree-children');
             let visibleCount = 0;
-            
-            $groupChildren.each(function() {
+            let visibleCheckedCount = 0;
+
+            $children.find('> .tree-child').each(function() {
                 let style = $(this).attr('style') || '';
                 if (style.includes('display: flex')) {
                     visibleCount++;
+                    if ($(this).find('.device-checkbox').is(':checked')) {
+                        visibleCheckedCount++;
+                    }
                 }
             });
-            
+
             if (visibleCount > 0) {
                 $groupItem.attr('style', 'display: list-item !important');
-                $groupItem.find('> .tree-parent').attr('style', 'display: flex !important');
-                
-                // Allow children to be displayed IF parent is manually opened
-                let $children = $groupItem.find('> .tree-children');
-                if ($groupItem.find('> .tree-parent').hasClass('open')) {
+                $groupParent.attr('style', 'display: flex !important');
+
+                if (searchQuery !== '') {
+                    $groupParent.addClass('open');
+                    $children.attr('style', 'display: block !important');
+                } else if ($groupParent.hasClass('open')) {
                     $children.attr('style', 'display: block !important');
                 } else {
                     $children.css('display', '');
                 }
-                
-                // Update group counter
-                let $counter = $groupItem.find('> .tree-parent .group-count');
-                $counter.html(`(${visibleCount}|<span style="color: #16a34a; font-weight: 700;">${visibleCount}</span>)`);
-                
-                visibleGroups++;
+
+                $groupParent.find('.group-count')
+                    .html(`(${visibleCount}|<span style="color: #4ade80; font-weight: 700;">${visibleCheckedCount}</span>)`);
             } else {
                 $groupItem.attr('style', 'display: none !important');
-                $groupItem.find('> .tree-parent').removeClass('open');
-                $groupItem.find('> .tree-children').attr('style', 'display: none !important');
+                $groupParent.removeClass('open');
+                $children.attr('style', 'display: none !important');
             }
         });
-        
-        // Update master ALL GPE counter
-        let $masterCounter = $('.tree-view > .tree-item > .tree-parent .group-count').eq(0);
-        $masterCounter.html(`(${totalMatches}|<span style="color: #16a34a; font-weight: 700;">${totalMatches}</span>)`);
+
+        let $allGpeParent = $('.tree-view > .tree-item');
+        if (searchQuery !== '' && totalMatches > 0) {
+            $allGpeParent.find('> .tree-parent').addClass('open');
+            $allGpeParent.find('> .tree-children').attr('style', 'display: block !important');
+        }
+
+        $('#totalDeviceCount').html(`(${totalMatches}|<span style="color: #4ade80; font-weight: 700;">${totalCheckedMatches}</span>)`);
     }
+
+    $('#deviceSearch').on('input search', function() {
+        clearTimeout(sidebarSearchTimer);
+        sidebarSearchTimer = setTimeout(filterTree, 120);
+    });
 
     $('#locationFilter, #seriesFilter').on('change', function() {
         // Close all sub-groups (collapse them) when filter changes
