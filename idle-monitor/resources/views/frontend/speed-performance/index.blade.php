@@ -2638,12 +2638,15 @@ $(document).ready(function() {
         $('#modalTargetDate').val(date);
         $('#modalTargetShift').val(mapFilterToParentShift(shift));
         $('#modalTargetLabel').text(`${date} — ${getShiftLabel(mapFilterToParentShift(shift))}`);
+        fleetSettingsCache = [];
+        $('#savedFleetCount').text('0');
         $('#fleetSettingsListBody').html('<tr><td colspan="6" class="text-center text-muted py-3">Memuat daftar...</td></tr>');
 
         try {
             const resp = await $.ajax({
                 url: "{{ route('frontend.speed-performance.fleet-settings.list') }}",
                 type: 'GET',
+                cache: false,
                 data: { date, shift }
             });
             const resolvedDate = resp.target_date || date;
