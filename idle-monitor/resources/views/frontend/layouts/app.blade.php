@@ -270,6 +270,38 @@
             padding: 20px;
             overflow-y: auto;
             background-color: #f3f4f6;
+            display: flex;
+            flex-direction: column;
+        }
+        .main-content-body {
+            flex: 1 0 auto;
+            width: 100%;
+        }
+        .app-footer {
+            flex-shrink: 0;
+            margin-top: 24px;
+            padding: 12px 4px 2px;
+            border-top: 1px solid #e2e8f0;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px 16px;
+            font-size: 12px;
+            color: #64748b;
+        }
+        .app-footer-credits {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px 14px;
+        }
+        .app-footer-credits strong {
+            color: #334155;
+            font-weight: 600;
+        }
+        .app-footer-divider {
+            color: #cbd5e1;
         }
         /* Add fade-in to main content on load */
         .main-content > * { animation: pageFadeIn 0.18s ease; }
@@ -368,7 +400,17 @@
 
         <!-- Main Content -->
         <main class="main-content">
-            @yield('content')
+            <div class="main-content-body">
+                @yield('content')
+            </div>
+            <footer class="app-footer">
+                <span>G-VAMS &mdash; GPE Vehicle Activity Monitoring System</span>
+                <div class="app-footer-credits">
+                    <span>Created by <strong>Habib</strong></span>
+                    <span class="app-footer-divider">|</span>
+                    <span>Mentor by <strong>Putra</strong></span>
+                </div>
+            </footer>
         </main>
     </div>
 
