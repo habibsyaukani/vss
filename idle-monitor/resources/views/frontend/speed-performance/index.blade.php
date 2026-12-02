@@ -1095,22 +1095,15 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <!-- Banner Info & Target Date/Shift Selector -->
+                <!-- Banner Info -->
                 <div class="alert alert-primary py-2 px-3 small mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                     <div>
                         <i class="fas fa-lightbulb me-1"></i>
-                        <strong>Kelola Settingan Fleet:</strong> Pengaturan berbasis <strong>Shift 1</strong> &amp; <strong>Shift 2</strong> (jam operasional Pagi/Siang/Malam/Dini Hari otomatis mengikuti shift induknya).
+                        <strong>Kelola Settingan Fleet:</strong> Pengaturan berbasis <strong>Shift 1</strong> &amp; <strong>Shift 2</strong> (mengikuti tanggal &amp; shift induk di dashboard).
                     </div>
-                    <div class="d-flex flex-wrap align-items-center gap-2">
-                        <input type="date" id="modalTargetDate" class="form-control form-control-sm bg-white" style="width: 145px;">
-                        <select id="modalTargetShift" class="form-select form-select-sm bg-white" style="width: 195px;">
-                            <option value="shift1">Shift 1 (07:00 - 19:00)</option>
-                            <option value="shift2">Shift 2 (19:00 - 07:00)</option>
-                        </select>
-                        <button type="button" class="btn btn-sm btn-outline-primary bg-white fw-semibold" id="btnReloadSettingList" style="white-space: nowrap;">
-                            <i class="fas fa-sync-alt me-1"></i> Muat Ulang
-                        </button>
-                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-primary bg-white fw-semibold" id="btnReloadSettingList" style="white-space: nowrap;">
+                        <i class="fas fa-sync-alt me-1"></i> Muat Ulang Daftar
+                    </button>
                 </div>
 
                 <!-- Sub-Tab Navigation Inside Modal -->
@@ -1357,6 +1350,7 @@
                                                 <option value="shift2">Shift 2 (19:00 - 07:00)</option>
                                             </select>
                                         </div>
+                                        <div class="small text-muted mb-2" id="copySourceInfo">Mengecek data sumber...</div>
                                     </div>
                                     <button type="button" class="btn btn-outline-dark btn-sm fw-semibold w-100" id="btnCopyFleet">
                                         <i class="fas fa-clone me-1"></i> Salin ke Tanggal &amp; Shift Ini
@@ -2627,17 +2621,36 @@ $(document).ready(function() {
         return 'shift1';
     }
 
-    async function loadSavedFleetSettings(useMainFilter = false) {
-        const date = useMainFilter
-            ? ($('#filterDate').val() || '')
-            : ($('#modalTargetDate').val() || $('#filterDate').val() || '');
-        const shift = useMainFilter
-            ? ($('#filterShift').val() || 'shift1')
-            : ($('#modalTargetShift').val() || mapFilterToParentShift($('#filterShift').val()));
+    async function checkCopySourceAvailability() {
+        const date = $('#copySourceDate').val();
+        const shift = $('#copySourceShift').val() || 'shift1';
+        if (!date) {
+            $('#copySourceInfo').text('Pilih tanggal sumber.');
+            return;
+        }
+        $('#copySourceInfo').text('Mengecek data sumber...');
+        try {
+            const resp = await $.ajax({
+                url: "{{ route('frontend.speed-performance.fleet-settings.list') }}",
+                type: 'GET',
+                cache: false,
+                data: { date, shift }
+            });
+            const cnt = (resp.data || []).length;
+            $('#copySourceInfo').html(cnt > 0
+                ? `<span class="text-success fw-semibold"><i class="fas fa-check-circle me-1"></i>Tersedia ${cnt} PC pada sumber ini</span>`
+                : `<span class="text-muted">Belum ada data (0 PC) pada sumber ini</span>`);
+        } catch (err) {
+            $('#copySourceInfo').text('');
+        }
+    }
 
-        $('#modalTargetDate').val(date);
-        $('#modalTargetShift').val(mapFilterToParentShift(shift));
-        $('#modalTargetLabel').text(`${date} — ${getShiftLabel(mapFilterToParentShift(shift))}`);
+    async function loadSavedFleetSettings() {
+        const date = $('#filterDate').val() || '';
+        const shift = $('#filterShift').val() || 'shift1';
+        const fallbackParent = mapFilterToParentShift(shift);
+
+        $('#modalTargetLabel').text(`${date} — ${getShiftLabel(fallbackParent)}`);
         fleetSettingsCache = [];
         $('#savedFleetCount').text('0');
         $('#fleetSettingsListBody').html('<tr><td colspan="6" class="text-center text-muted py-3">Memuat daftar...</td></tr>');
@@ -2653,8 +2666,6 @@ $(document).ready(function() {
             const resolvedShift = ['shift1', 'shift2'].includes(resp.target_shift)
                 ? resp.target_shift
                 : mapFilterToParentShift(resp.target_shift || shift);
-            $('#modalTargetDate').val(resolvedDate);
-            $('#modalTargetShift').val(resolvedShift);
             $('#modalTargetLabel').text(`${resolvedDate} — ${getShiftLabel(resolvedShift)}`);
 
             fleetSettingsCache = resp.data || [];
@@ -2686,7 +2697,8 @@ $(document).ready(function() {
         savedSearchQuery = '';
         savedPage = 1;
         switchFleetModalTab(initialTab);
-        loadSavedFleetSettings(true);
+        loadSavedFleetSettings();
+        checkCopySourceAvailability();
         new bootstrap.Modal(document.getElementById('fleetSettingModal')).show();
     }
 
@@ -2712,11 +2724,8 @@ $(document).ready(function() {
 
     $('#btnOpenFleetSetting').on('click', () => openFleetSettingModal('import'));
     $('#btnEmptyOpenSetting').on('click', () => openFleetSettingModal('import'));
-    $('#modalTargetDate, #modalTargetShift').on('change', () => {
-        savedPage = 1;
-        loadSavedFleetSettings(false);
-    });
-    $('#btnReloadSettingList').on('click', () => loadSavedFleetSettings(false));
+    $('#copySourceDate, #copySourceShift').on('change', checkCopySourceAvailability);
+    $('#btnReloadSettingList').on('click', loadSavedFleetSettings);
     $('#btnResetFleetForm').on('click', resetSingleFleetForm);
     $('#btnTogglePasteArea').on('click', function() { $('#pasteMatrixWrap').slideToggle(150); });
     $('#btnClosePreview').on('click', function() { $('#importPreviewBox').hide(); });
@@ -2783,8 +2792,8 @@ $(document).ready(function() {
                 headers: { 'X-CSRF-TOKEN': CSRF_TOKEN },
                 data: {
                     id: $('#fleetEditId').val() || null,
-                    fleet_date: $('#modalTargetDate').val() || $('#filterDate').val(),
-                    shift: $('#modalTargetShift').val() || mapFilterToParentShift($('#filterShift').val()),
+                    fleet_date: $('#filterDate').val(),
+                    shift: $('#filterShift').val(),
                     pc_code: pcCode,
                     posisi: $('#fleetInputPosisi').val(),
                     status: $('#fleetInputStatus').val() || 'RFU',
@@ -2833,8 +2842,8 @@ $(document).ready(function() {
         const rawText = ($('#fleetImportRawText').val() || '').trim();
 
         const formData = new FormData();
-        formData.append('fleet_date', $('#modalTargetDate').val() || $('#filterDate').val());
-        formData.append('shift', $('#modalTargetShift').val() || mapFilterToParentShift($('#filterShift').val()));
+        formData.append('fleet_date', $('#filterDate').val());
+        formData.append('shift', $('#filterShift').val());
         if (previewOnly) formData.append('preview_only', '1');
 
         if (file) {
@@ -2928,8 +2937,8 @@ $(document).ready(function() {
                 data: {
                     source_date: $('#copySourceDate').val(),
                     source_shift: $('#copySourceShift').val(),
-                    target_date: $('#modalTargetDate').val() || $('#filterDate').val(),
-                    target_shift: $('#modalTargetShift').val() || mapFilterToParentShift($('#filterShift').val())
+                    target_date: $('#filterDate').val(),
+                    target_shift: $('#filterShift').val()
                 }
             });
             await loadSavedFleetSettings();
