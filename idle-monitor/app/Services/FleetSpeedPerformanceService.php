@@ -425,7 +425,7 @@ class FleetSpeedPerformanceService
         $windows = $this->resolveShiftWindows($date, $shift);
         $thresholds = $this->getThresholds();
         $version = (int) Cache::get(self::CACHE_VERSION_KEY, 1);
-        $cacheTtl = ($windows['shift_progress'] === 'running') ? 15 : 60;
+        $cacheTtl = ($windows['shift_progress'] === 'running') ? 30 : 60;
         $cacheKey = "fleet_perf_v3_{$version}_{$windows['date']}_{$shift}";
 
         $basePayload = Cache::remember($cacheKey, $cacheTtl, function () use ($windows, $thresholds) {
@@ -886,7 +886,8 @@ class FleetSpeedPerformanceService
                     $hourStart = $now->copy()->startOfHour()->format('Y-m-d H:i:s');
                     $hourEnd = $now->format('Y-m-d H:i:s');
 
-                    $realtimeRows = GpsTrackRaw::select(
+                    $realtimeRows = GpsTrackRaw::from(DB::raw('gps_tracks_raw FORCE INDEX (gps_tracks_raw_gps_time_index)'))
+                        ->select(
                             'device_id',
                             DB::raw('MAX(COALESCE(speed_decimal, speed)) as max_speed'),
                             DB::raw('SUM(COALESCE(speed_decimal, speed)) as sum_speed'),
@@ -895,7 +896,7 @@ class FleetSpeedPerformanceService
                         ->whereIn('device_id', $missingDeviceIds)
                         ->where('gps_time', '>=', $hourStart)
                         ->where('gps_time', '<=', $hourEnd)
-                        ->whereRaw('COALESCE(speed_decimal, speed) > 0')
+                        ->where('speed', '>', 0)
                         ->groupBy('device_id')
                         ->get();
 
