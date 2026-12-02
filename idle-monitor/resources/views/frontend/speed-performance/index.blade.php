@@ -1202,7 +1202,7 @@
                                         <label class="form-label small text-muted fw-semibold mb-0">2. Location DB</label>
                                         <select class="form-select form-select-sm" id="pickerLocationFilter">
                                             <option value="">Semua Location DB</option>
-                                            @foreach($locations as $loc)
+                                            @foreach($pickerLocations ?? $locations as $loc)
                                                 <option value="{{ $loc }}">{{ $loc }}</option>
                                             @endforeach
                                         </select>
@@ -1211,7 +1211,7 @@
                                         <label class="form-label small text-muted fw-semibold mb-0">3. Series</label>
                                         <select class="form-select form-select-sm" id="pickerSeriesFilter">
                                             <option value="">Semua Series</option>
-                                            @foreach($seriesList as $ser)
+                                            @foreach($pickerSeriesList ?? $seriesList as $ser)
                                                 <option value="{{ $ser }}">{{ $ser }}</option>
                                             @endforeach
                                         </select>
@@ -1380,7 +1380,7 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script>
 $(document).ready(function() {
-    const FLEET_DEVICES = @json($fleetDevices ?? []);
+    let FLEET_DEVICES = @json($fleetDevices ?? []);
     const CSRF_TOKEN = $('meta[name="csrf-token"]').attr('content') || '{{ csrf_token() }}';
 
     let activeMode = 'fleet';
@@ -2301,6 +2301,7 @@ $(document).ready(function() {
         const grp = $('#pickerGroupFilter').val();
         const loc = ($('#pickerLocationFilter').val() || '').trim().toUpperCase();
         const ser = ($('#pickerSeriesFilter').val() || '').trim().toUpperCase();
+        const serNorm = ser.replace(/[\s.\-]/g, '');
         const q = ($('#pickerSearchInput').val() || '').trim().toLowerCase();
 
         return FLEET_DEVICES.filter(dev => {
@@ -2309,21 +2310,69 @@ $(document).ready(function() {
             } else if (grp) {
                 if (dev.group_label !== grp) return false;
             }
-            if (loc && !String(dev.location || '').toUpperCase().includes(loc)) return false;
+            if (loc) {
+                const devLoc = String(dev.location || '').trim().toUpperCase();
+                const devLocNorm = devLoc.replace(/[\s.\-]/g, '');
+                const locNorm = loc.replace(/[\s.\-]/g, '');
+                if (!devLoc.includes(loc) && !devLocNorm.includes(locNorm)) return false;
+            }
             if (ser) {
                 const devSer = String(dev.series || '').toUpperCase();
+                const devSerNorm = devSer.replace(/[\s.\-]/g, '');
                 if (ser === 'VOLVO' || ser === 'DT VOLVO') {
                     if (!devSer.includes('VOLVO') && !devSer.includes('FMX')) return false;
-                } else if (!devSer.includes(ser)) {
+                } else if (!devSer.includes(ser) && !devSerNorm.includes(serNorm)) {
                     return false;
                 }
             }
             if (q) {
-                const hay = `${dev.device_name || ''} ${dev.unit_code || ''} ${dev.device_id || ''}`.toLowerCase();
+                const hay = `${dev.device_name || ''} ${dev.unit_code || ''} ${dev.series || ''} ${dev.device_id || ''}`.toLowerCase();
                 if (!hay.includes(q)) return false;
             }
             return true;
         });
+    }
+
+    function syncPickerCatalogFromServer(catalog) {
+        if (!catalog || !Array.isArray(catalog.devices)) return;
+        FLEET_DEVICES = catalog.devices;
+
+        const updateSelectOptions = ($sel, fixedTopHtml, list) => {
+            if (!Array.isArray(list)) return;
+            const prev = $sel.val();
+            $sel.html(fixedTopHtml);
+            list.forEach(val => {
+                $sel.append(`<option value="${escapeHtml(val)}">${escapeHtml(val)}</option>`);
+            });
+            if (prev !== null && prev !== undefined && $sel.find(`option[value="${CSS.escape(String(prev))}"]`).length > 0) {
+                $sel.val(prev);
+            }
+        };
+
+        updateSelectOptions(
+            $('#pickerGroupFilter'),
+            '<option value="HAULER">Semua Hauler (HD &amp; DT)</option><option value="">ALL GPE (Semua Grup)</option>',
+            catalog.groups
+        );
+        updateSelectOptions(
+            $('#pickerLocationFilter'),
+            '<option value="">Semua Location DB</option>',
+            catalog.locations
+        );
+        updateSelectOptions(
+            $('#pickerSeriesFilter'),
+            '<option value="">Semua Series</option>',
+            catalog.series
+        );
+
+        // Segarkan metadata item yang sudah dipilih (jika series/lokasi baru diubah di Device Management)
+        selectedDbDeviceMap.forEach((oldDev, devId) => {
+            const latest = FLEET_DEVICES.find(d => String(d.device_id) === String(devId));
+            if (latest) {
+                selectedDbDeviceMap.set(String(devId), latest);
+            }
+        });
+        renderUnitPickerGrid();
     }
 
     function renderUnitPickerGrid() {
@@ -2557,6 +2606,9 @@ $(document).ready(function() {
                 data: { date, shift }
             });
             fleetSettingsCache = resp.data || [];
+            if (resp.catalog) {
+                syncPickerCatalogFromServer(resp.catalog);
+            }
             $('#savedFleetCount').text(fleetSettingsCache.length);
             renderSavedFleetTable();
         } catch (err) {

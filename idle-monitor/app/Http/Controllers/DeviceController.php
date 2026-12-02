@@ -166,9 +166,8 @@ class DeviceController extends Controller
             'device_id' => 'required|string|unique:devices,device_id',
             'device_name' => 'required|string|max:255',
             'unit_code' => 'nullable|string|max:100',
-            'lokasi' => 'nullable|string|max:100',
+            'location' => 'nullable|string|max:100',
             'series' => 'nullable|string|max:100',
-            'group_id' => 'required|exists:device_groups,id',
             'group_name' => 'required|string|max:255',
             'plate_no' => 'nullable|string|max:100',
             'imei' => 'nullable|string|max:50',
@@ -176,11 +175,11 @@ class DeviceController extends Controller
             'status' => 'required|in:active,inactive',
         ]);
 
-        if (isset($validated['lokasi']) && empty($validated['location'])) {
-            $validated['location'] = $validated['lokasi'];
-        } elseif (isset($validated['location']) && empty($validated['lokasi'])) {
-            $validated['lokasi'] = $validated['location'];
-        }
+        // Location menggunakan input manual.
+        $validated['lokasi'] = $validated['location'] ?? null;
+
+        // Cari group_id berdasarkan nama group yang diketik manual.
+        $validated['group_id'] = DeviceGroup::where('group_name', $validated['group_name'])->value('id');
 
         Device::create($validated);
 
@@ -206,9 +205,8 @@ class DeviceController extends Controller
             'device_id' => 'required|string|unique:devices,device_id,' . $device->id,
             'device_name' => 'required|string|max:255',
             'unit_code' => 'nullable|string|max:100',
-            'lokasi' => 'nullable|string|max:100',
+            'location' => 'nullable|string|max:100',
             'series' => 'nullable|string|max:100',
-            'group_id' => 'required|exists:device_groups,id',
             'group_name' => 'required|string|max:255',
             'plate_no' => 'nullable|string|max:100',
             'imei' => 'nullable|string|max:50',
@@ -216,11 +214,11 @@ class DeviceController extends Controller
             'status' => 'required|in:active,inactive',
         ]);
 
-        if (isset($validated['lokasi']) && empty($validated['location'])) {
-            $validated['location'] = $validated['lokasi'];
-        } elseif (isset($validated['location']) && empty($validated['lokasi'])) {
-            $validated['lokasi'] = $validated['location'];
-        }
+        // Location menggunakan input manual.
+        $validated['lokasi'] = $validated['location'] ?? null;
+
+        // Cari group_id berdasarkan nama group yang diketik manual.
+        $validated['group_id'] = DeviceGroup::where('group_name', $validated['group_name'])->value('id');
 
         $device->update($validated);
 
@@ -272,6 +270,7 @@ class DeviceController extends Controller
         }
 
         $updatedCount = Device::whereIn('id', $deviceIds)->update($updateData);
+        Device::clearRelatedCaches();
 
         return response()->json([
             'success' => true,

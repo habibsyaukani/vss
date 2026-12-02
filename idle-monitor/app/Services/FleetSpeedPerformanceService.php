@@ -97,7 +97,7 @@ class FleetSpeedPerformanceService
                     'device_name' => $device->device_name,
                     'unit_code'   => $device->unit_code,
                     'group_name'  => $device->group_name,
-                    'group_label' => $this->resolveGroupLabel($nameUpper),
+                    'group_label' => $this->resolveGroupLabel($nameUpper, $device->group_name, $device->series),
                     'location'    => strtoupper(trim((string) ($device->lokasi ?: ($device->location ?? '')))),
                     'series'      => $device->series,
                     'status'      => $device->status,
@@ -123,7 +123,57 @@ class FleetSpeedPerformanceService
         });
     }
 
-    private function resolveGroupLabel(string $deviceNameUpper): string
+    /**
+     * Katalog unit lengkap untuk dropdown & grid picker pada modal Input PC / Settingan Fleet.
+     */
+    public function getPickerCatalog(array $defaultLocations = [], array $defaultSeries = []): array
+    {
+        $deviceList = collect($this->getDeviceIndex()['list'] ?? []);
+
+        $devices = $deviceList->map(fn ($d) => [
+            'device_id'   => $d['device_id'],
+            'device_name' => $d['device_name'],
+            'unit_code'   => $d['unit_code'],
+            'group_label' => $d['group_label'],
+            'location'    => $d['location'],
+            'series'      => $d['series'],
+            'status'      => $d['status'],
+        ])->values()->all();
+
+        $groups = $deviceList
+            ->pluck('group_label')
+            ->filter()
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        $locations = collect($defaultLocations)
+            ->merge($deviceList->pluck('location'))
+            ->map(fn ($v) => trim((string) $v))
+            ->filter()
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        $series = collect($defaultSeries)
+            ->merge($deviceList->pluck('series'))
+            ->map(fn ($v) => trim((string) $v))
+            ->filter()
+            ->unique(fn ($v) => strtoupper($v))
+            ->values()
+            ->all();
+
+        return [
+            'devices'   => $devices,
+            'groups'    => $groups,
+            'locations' => $locations,
+            'series'    => $series,
+        ];
+    }
+
+    private function resolveGroupLabel(string $deviceNameUpper, ?string $groupName = null, ?string $series = null): string
     {
         $parts = explode('-', $deviceNameUpper);
         if (count($parts) >= 2) {
@@ -135,6 +185,17 @@ class FleetSpeedPerformanceService
             if ($type === 'LV') return 'PATROL - GPE';
             if ($type === 'WT') return 'WT - GPE';
         }
+
+        $metaText = strtoupper(trim((string) $groupName . ' ' . (string) $series));
+        if ($metaText !== '') {
+            if (preg_match('/\b(HD|OHT)\b/', $metaText)) return 'HD - GPE';
+            if (preg_match('/\bDT\b/', $metaText)) return 'DT - GPE';
+            if (preg_match('/\bFT\b|\bGFTH\b/', $metaText)) return 'FT - GPE';
+            if (preg_match('/\bWT\b/', $metaText)) return 'WT - GPE';
+            if (preg_match('/\b(BUS|B)\b/', $metaText)) return 'BUS - GPE';
+            if (preg_match('/\bLV\b|PATROL/', $metaText)) return 'PATROL - GPE';
+        }
+
         return 'OTHER - GPE';
     }
 

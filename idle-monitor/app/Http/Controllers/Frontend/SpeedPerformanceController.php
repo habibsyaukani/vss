@@ -30,27 +30,19 @@ class SpeedPerformanceController extends Controller
         $sidebar = $this->getDeviceSidebarData();
         $sidebar['fleetThresholds'] = $this->fleetService->getThresholds();
 
-        $deviceList = collect($this->fleetService->getDeviceIndex()['list'] ?? []);
-        $sidebar['fleetDevices'] = $deviceList->map(fn ($d) => [
-            'device_id'   => $d['device_id'],
-            'device_name' => $d['device_name'],
-            'unit_code'   => $d['unit_code'],
-            'group_label' => $d['group_label'],
-            'location'    => $d['location'],
-            'series'      => $d['series'],
-            'status'      => $d['status'],
-        ])->values()->all();
+        $catalog = $this->fleetService->getPickerCatalog(
+            collect($sidebar['locations'] ?? [])->all(),
+            collect($sidebar['seriesList'] ?? [])->all()
+        );
 
-        $sidebar['fleetGroupOptions'] = $deviceList
-            ->pluck('group_label')
-            ->unique()
-            ->sort()
-            ->values()
-            ->all();
+        $sidebar['fleetDevices'] = $catalog['devices'];
+        $sidebar['fleetGroupOptions'] = $catalog['groups'];
+        $sidebar['pickerLocations'] = $catalog['locations'];
+        $sidebar['pickerSeriesList'] = $catalog['series'];
 
         $sidebar['posisiSuggestions'] = collect([
             'F1', 'F2', 'C1', 'C2', 'LOW WALL C2', 'S BOBOHO', 'E1 SUMP', 'JL JOS', '3 RODA',
-        ])->merge($sidebar['locations'] ?? [])->unique()->values()->all();
+        ])->merge($catalog['locations'])->unique()->values()->all();
 
         return view('frontend.speed-performance.index', $sidebar);
     }
@@ -404,9 +396,16 @@ class SpeedPerformanceController extends Controller
                 ];
             });
 
+        $sidebarDefaults = $this->getDeviceSidebarData();
+        $catalog = $this->fleetService->getPickerCatalog(
+            collect($sidebarDefaults['locations'] ?? [])->all(),
+            collect($sidebarDefaults['seriesList'] ?? [])->all()
+        );
+
         return response()->json([
             'success' => true,
             'data'    => $settings,
+            'catalog' => $catalog,
         ]);
     }
 
