@@ -2653,9 +2653,18 @@ $(document).ready(function() {
         }
     }
 
+    function resetFleetImportForm() {
+        const fileEl = document.getElementById('fleetExcelFile');
+        if (fileEl) fileEl.value = '';
+        $('#fleetImportRawText').val('');
+        $('#pasteMatrixWrap').hide();
+        $('#importPreviewBox').hide();
+        $('#importPreviewBody').empty();
+    }
+
     function openFleetSettingModal(initialTab = 'list') {
         resetSingleFleetForm();
-        $('#importPreviewBox').hide();
+        resetFleetImportForm();
         $('#savedFleetSearchInput').val('');
         savedSearchQuery = '';
         savedPage = 1;
@@ -2855,7 +2864,7 @@ $(document).ready(function() {
             });
             $('#importPreviewBox').show();
         } else {
-            $('#importPreviewBox').hide();
+            resetFleetImportForm();
             await loadSavedFleetSettings();
             loadFleetData();
             switchFleetModalTab('list');
