@@ -495,7 +495,11 @@ class FleetSpeedPerformanceService
 
         if (!empty($filters['color'])) {
             $colorFilter = strtolower(trim((string) $filters['color']));
-            $windowTarget = ($filters['color_window'] ?? '5h') === '3h' ? 'status_3h' : 'status_5h';
+            $windowTarget = match ($filters['color_window'] ?? 'shift') {
+                '3h' => 'status_3h',
+                '5h' => 'status_5h',
+                default => 'status_shift',
+            };
             $rows = $rows->filter(fn ($r) => ($r[$windowTarget]['level'] ?? '') === $colorFilter);
         }
 
@@ -517,19 +521,28 @@ class FleetSpeedPerformanceService
         $filteredRows = $rows->values()->all();
 
         $summary = [
-            'total_pc'  => count($filteredRows),
-            'rfu_count' => 0,
-            'bd_count'  => 0,
-            'blue_3h'   => 0,
-            'yellow_3h' => 0,
-            'red_3h'    => 0,
-            'blue_5h'   => 0,
-            'yellow_5h' => 0,
-            'red_5h'    => 0,
-            'nodata_5h' => 0,
+            'total_pc'     => count($filteredRows),
+            'total_units'  => 0,
+            'active_units' => 0,
+            'rfu_count'    => 0,
+            'bd_count'     => 0,
+            'blue_3h'      => 0,
+            'yellow_3h'    => 0,
+            'red_3h'       => 0,
+            'blue_5h'      => 0,
+            'yellow_5h'    => 0,
+            'red_5h'       => 0,
+            'nodata_5h'    => 0,
+            'blue_shift'   => 0,
+            'yellow_shift' => 0,
+            'red_shift'    => 0,
+            'nodata_shift' => 0,
         ];
 
         foreach ($filteredRows as $r) {
+            $summary['total_units'] += (int) ($r['total_hd'] ?? 0);
+            $summary['active_units'] += (int) ($r['active_hd'] ?? 0);
+
             if (strtoupper($r['status']) === 'BD') {
                 $summary['bd_count']++;
             } else {
@@ -548,6 +561,14 @@ class FleetSpeedPerformanceService
                 'warn'   => $summary['yellow_5h']++,
                 'under'  => $summary['red_5h']++,
                 'nodata' => $summary['nodata_5h']++,
+                default  => null,
+            };
+
+            match ($r['status_shift']['level'] ?? '') {
+                'good'   => $summary['blue_shift']++,
+                'warn'   => $summary['yellow_shift']++,
+                'under'  => $summary['red_shift']++,
+                'nodata' => $summary['nodata_shift']++,
                 default  => null,
             };
         }

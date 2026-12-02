@@ -864,7 +864,7 @@
         <div class="fleet-kpi-card fleet-kpi-blue">
             <div class="fleet-kpi-label" style="color:#1d4ed8;">Bagus (Biru)</div>
             <div class="fleet-kpi-val text-primary" id="kpiBlueCount">0</div>
-            <div class="fleet-kpi-sub" id="kpiBlueHint">Window 5 jam</div>
+            <div class="fleet-kpi-sub" id="kpiBlueHint">Sesuai filter waktu/shift</div>
         </div>
         <div class="fleet-kpi-card fleet-kpi-yellow">
             <div class="fleet-kpi-label" style="color:#b45309;">Kurang (Kuning)</div>
@@ -877,9 +877,9 @@
             <div class="fleet-kpi-sub">Prioritas dijaga</div>
         </div>
         <div class="fleet-kpi-card fleet-kpi-bd">
-            <div class="fleet-kpi-label">Breakdown (BD)</div>
-            <div class="fleet-kpi-val text-secondary" id="kpiBdCount">0</div>
-            <div class="fleet-kpi-sub">Status unit BD</div>
+            <div class="fleet-kpi-label">Jumlah Unit</div>
+            <div class="fleet-kpi-val text-dark" id="kpiTotalUnits">0</div>
+            <div class="fleet-kpi-sub" id="kpiUnitActiveHint">0 aktif beroperasi</div>
         </div>
     </div>
 
@@ -2053,14 +2053,16 @@ $(document).ready(function() {
                 $posSel.val(curPos);
             }
 
-            // Update KPI Cards (5-hour indicator window)
+            // Update KPI Cards & Unit Count aligned with active Date / Shift / Time filter
+            const activeShiftText = fleetMetaCache.shift_label || getShiftLabel($('#filterShift').val()) || '-';
             $('#kpiTotalPc').text(summary.total_pc ?? 0);
             $('#kpiRfuBd').text(`${summary.rfu_count ?? 0} RFU | ${summary.bd_count ?? 0} BD`);
-            $('#kpiBlueCount').text(summary.blue_5h ?? 0);
-            $('#kpiYellowCount').text(summary.yellow_5h ?? 0);
-            $('#kpiRedCount').text(summary.red_5h ?? 0);
-            $('#kpiBlueHint').text(`Window 5 jam (${fleetMetaCache.w5_label || '-'})`);
-            $('#kpiBdCount').text(summary.bd_count ?? 0);
+            $('#kpiBlueCount').text(summary.blue_shift ?? 0);
+            $('#kpiYellowCount').text(summary.yellow_shift ?? 0);
+            $('#kpiRedCount').text(summary.red_shift ?? 0);
+            $('#kpiBlueHint').text(activeShiftText);
+            $('#kpiTotalUnits').text(summary.total_units ?? 0);
+            $('#kpiUnitActiveHint').text(`${summary.active_units ?? 0} aktif | ${activeShiftText}`);
 
             $('#col3hSub').text(fleetMetaCache.w3_label || '-');
             $('#col5hSub').text(fleetMetaCache.w5_label || '-');
@@ -2142,7 +2144,6 @@ $(document).ready(function() {
             const unmatchedBadge = unmatchedCount > 0
                 ? `<span class="badge bg-warning text-dark ms-1" style="font-size:10px;">${unmatchedCount} unmatched</span>`
                 : '';
-            const avgShiftTxt = (row.avg_shift !== null && row.avg_shift !== undefined) ? `${Number(row.avg_shift).toFixed(1)} km/h` : '-';
             const maxSpeedTxt = (row.max_speed !== null && row.max_speed !== undefined) ? `${Number(row.max_speed).toFixed(1)} km/h` : '-';
 
             $tbody.append(`
@@ -2160,7 +2161,7 @@ $(document).ready(function() {
                     </td>
                     <td style="white-space: nowrap;">${renderSpeedCell(row.avg_3h, row.status_3h, '')}</td>
                     <td style="white-space: nowrap;">${renderSpeedCell(row.avg_5h, row.status_5h, '')}</td>
-                    <td style="white-space: nowrap;"><span class="fw-bold text-primary">${escapeHtml(avgShiftTxt)}</span></td>
+                    <td style="white-space: nowrap;">${renderSpeedCell(row.avg_shift, row.status_shift, '')}</td>
                     <td style="white-space: nowrap;"><span class="fw-bold text-danger">${escapeHtml(maxSpeedTxt)}</span></td>
                     <td class="text-end" style="white-space: nowrap;">
                         <div class="btn-action-group">

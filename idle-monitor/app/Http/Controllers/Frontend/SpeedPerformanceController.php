@@ -334,7 +334,7 @@ class SpeedPerformanceController extends Controller
             'series'       => $request->input('series'),
             'device_ids'   => $this->resolveSidebarDeviceIds($request),
             'color'        => $request->input('color'),
-            'color_window' => $request->input('color_window', '5h'),
+            'color_window' => $request->input('color_window', 'shift'),
             'search'       => $request->input('search'),
         ];
 
@@ -628,7 +628,7 @@ class SpeedPerformanceController extends Controller
             'series'       => $request->input('series'),
             'device_ids'   => $this->resolveSidebarDeviceIds($request),
             'color'        => $request->input('color'),
-            'color_window' => $request->input('color_window', '5h'),
+            'color_window' => $request->input('color_window', 'shift'),
             'search'       => $request->input('search'),
         ];
 
