@@ -54,13 +54,27 @@ class DeviceController extends Controller
             });
         }
 
-        // Filter by series (DT BARU FMX 400, HD 465, etc)
+        // Filter by series (HD 465, HD 785, OHT 773, DT HINO, VOLVO, dll. dengan normalisasi spasi/tanda hubung)
         if ($request->filled('series') && $request->series !== 'all') {
-            $query->where('series', $request->series);
+            $normSeries = preg_replace('/[\s.\-]+/', '', strtoupper(trim((string) $request->series)));
+            $normExpr = "UPPER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(series, '')), ' ', ''), '.', ''), '-', ''))";
+            $query->where(function ($q) use ($normSeries, $normExpr) {
+                if ($normSeries === 'VOLVO' || $normSeries === 'DTVOLVO') {
+                    $q->whereRaw("{$normExpr} LIKE ?", ['%VOLVO%'])
+                        ->orWhereRaw("{$normExpr} LIKE ?", ['%FMX%']);
+                } elseif ($normSeries === 'DTHINO' || $normSeries === 'HINO') {
+                    $q->whereRaw("{$normExpr} LIKE ?", ['%HINO%']);
+                } else {
+                    $q->whereRaw("{$normExpr} LIKE ?", ["%{$normSeries}%"]);
+                }
+            });
         }
 
+        // Filter by location (cek kolom lokasi maupun location dengan normalisasi spasi/titik, tepat membedakan SELATAN vs JO SELATAN & UTARA vs JO UTARA)
         if ($request->filled('location') && $request->location !== 'all') {
-            $query->where('lokasi', $request->location);
+            $normLoc = preg_replace('/[\s.\-]+/', '', strtoupper(trim((string) $request->location)));
+            $locExpr = "UPPER(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(NULLIF(TRIM(lokasi), ''), location, '')), ' ', ''), '.', ''), '-', ''))";
+            $query->whereRaw("{$locExpr} = ?", [$normLoc]);
         }
 
         // Filter by status (active/inactive)

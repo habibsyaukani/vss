@@ -29,41 +29,29 @@
     <div class="card mb-3">
         <div class="card-body">
             <div class="row g-3">
-                <div class="col-md-3">
-                    <label class="form-label fw-bold">Filter by Group</label>
-                    <select id="filterGroup" class="form-select form-select-sm">
-                        <option value="all">-- All Groups --</option>
-                        <option value="BUS - GPE">BUS - GPE</option>
-                        <option value="DT - GPE">DT - GPE</option>
-                        <option value="FT - GPE">FT - GPE</option>
-                        <option value="HD - GPE">HD - GPE</option>
-                        <option value="PATROL - GPE">PATROL - GPE</option>
-                        <option value="WT - GPE">WT - GPE</option>
-                    </select>
-                </div>
-                <div class="col-md-3">
-                    <label class="form-label fw-bold">Filter by Series</label>
-                    <select id="filterSeries" class="form-select form-select-sm">
-                        <option value="all">Semua Series</option>
-                        <option value="OHT 773">OHT 773</option>
-                        <option value="DT HINO">DT HINO</option>
-                        <option value="DT VOLVO">DT VOLVO</option>
-                        <option value="HD 465">HD 465</option>
-                        <option value="HD 785">HD 785</option>
-                    </select>
-                </div>
-                <div class="col-md-3">
+                <div class="col-md-4">
                     <label class="form-label fw-bold">Filter by Lokasi</label>
                     <select id="filterLocation" class="form-select form-select-sm">
                         <option value="all">Semua Lokasi</option>
-                        <option value="JO SELATAN">JO SELATAN</option>
-                        <option value="MUD">MUD</option>
                         <option value="SELATAN">SELATAN</option>
+                        <option value="JO SELATAN">JO SELATAN</option>
+                        <option value="M. SERVICE">M. SERVICE</option>
+                        <option value="JO UTARA">JO UTARA</option>
                         <option value="UTARA">UTARA</option>
-                        <option value="M.SERVICE">M.SERVICE</option>
                     </select>
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-4">
+                    <label class="form-label fw-bold">Filter by Series</label>
+                    <select id="filterSeries" class="form-select form-select-sm">
+                        <option value="all">Semua Series</option>
+                        <option value="HD 465">HD 465</option>
+                        <option value="HD 785">HD 785</option>
+                        <option value="OHT 773">OHT 773</option>
+                        <option value="DT HINO">DT HINO</option>
+                        <option value="VOLVO">VOLVO</option>
+                    </select>
+                </div>
+                <div class="col-md-4">
                     <label class="form-label fw-bold">Filter by Status</label>
                     <select id="filterStatus" class="form-select form-select-sm">
                         <option value="all">-- All Status --</option>
@@ -157,7 +145,6 @@ $(function() {
         ajax: {
             url: "{{ route('admin.device.data') }}",
             data: function(d) {
-                d.group_name = $('#filterGroup').val();
                 d.series = $('#filterSeries').val();
                 d.location = $('#filterLocation').val();
                 d.status = $('#filterStatus').val();
@@ -188,7 +175,7 @@ $(function() {
     });
 
     // Auto-filter on dropdown change
-    $('#filterGroup, #filterSeries, #filterLocation, #filterStatus').on('change', function() {
+    $('#filterSeries, #filterLocation, #filterStatus').on('change', function() {
         console.log('Filter changed, reloading table...');
         table.ajax.reload();
     });
