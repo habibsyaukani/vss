@@ -778,6 +778,7 @@
             <span class="threshold-pill threshold-pill-yellow">Kurang <span id="legendWarnRange">{{ number_format($fleetThresholds['warn_min'] ?? 18, 1) }}&ndash;{{ number_format(max(($fleetThresholds['good_min'] ?? 22) - 0.1, ($fleetThresholds['warn_min'] ?? 18)), 1) }}</span> km/h</span>
             <span class="threshold-pill threshold-pill-red">Under &lt; <span id="legendUnderMax">{{ number_format($fleetThresholds['warn_min'] ?? 18, 1) }}</span> km/h</span>
             <span class="threshold-pill threshold-pill-bd">BD / Breakdown</span>
+            <span class="threshold-pill bg-light text-primary border border-primary-subtle">Hitung AVG: <span id="legendMinSpeed">&ge; 5.0</span> km/h</span>
         </div>
         <div class="fleet-live-meta-bar" id="fleetHeaderMetaBar">
             <span><i class="far fa-clock text-primary me-1"></i> Pembaruan: <strong id="headerUpdatedAt">-</strong></span>
@@ -816,6 +817,23 @@
 
     <!-- Action Buttons Fleet Mode -->
     <div class="ms-auto d-flex flex-wrap align-items-center gap-2 fleet-only-control">
+        <div class="input-group input-group-sm" style="width: auto;" title="Batas minimal kecepatan (km/h) yang dihitung ke dalam AVG Speed">
+            <span class="input-group-text bg-white fw-semibold text-secondary">Filter km/h</span>
+            <select id="fleetMinSpeedFilter" class="form-select form-select-sm bg-white text-dark fw-semibold" style="width: auto; min-width: 118px;">
+                <option value="0">Semua (&gt; 0)</option>
+                <option value="1">&ge; 1 km/h</option>
+                <option value="2">&ge; 2 km/h</option>
+                <option value="3">&ge; 3 km/h</option>
+                <option value="4">&ge; 4 km/h</option>
+                <option value="5" selected>&ge; 5 km/h</option>
+                <option value="6">&ge; 6 km/h</option>
+                <option value="7">&ge; 7 km/h</option>
+                <option value="8">&ge; 8 km/h</option>
+                <option value="10">&ge; 10 km/h</option>
+                <option value="12">&ge; 12 km/h</option>
+                <option value="15">&ge; 15 km/h</option>
+            </select>
+        </div>
         <button type="button" class="btn btn-outline-secondary btn-sm fw-semibold" id="btnRefreshFleet" title="Muat ulang data terbaru">
             <i class="fas fa-sync-alt me-1"></i> Refresh
         </button>
@@ -1999,6 +2017,7 @@ $(document).ready(function() {
                     shift: $('#filterShift').val(),
                     posisi: $('#fleetPosisiFilter').val(),
                     color: $('#fleetColorFilter').val(),
+                    min_speed: $('#fleetMinSpeedFilter').val(),
                     search: $('#fleetSearchInput').val()
                 }
             });
@@ -2027,6 +2046,8 @@ $(document).ready(function() {
             $('#legendGoodMin').text(gMin.toFixed(1));
             $('#legendWarnRange').text(wMin.toFixed(1) + '–' + wMax.toFixed(1));
             $('#legendUnderMax').text(wMin.toFixed(1));
+            const activeMinSpd = Number(fleetMetaCache.min_speed ?? $('#fleetMinSpeedFilter').val() ?? 5);
+            $('#legendMinSpeed').text(activeMinSpd > 0 ? `≥ ${activeMinSpd.toFixed(1)}` : 'Semua (> 0)');
             $('#inputGoodMin').val(gMin);
             $('#inputWarnMin').val(wMin);
 
@@ -2199,7 +2220,7 @@ $(document).ready(function() {
             loadFleetData();
         }, 300);
     });
-    $('#fleetPosisiFilter, #fleetColorFilter').on('change', function() {
+    $('#fleetPosisiFilter, #fleetColorFilter, #fleetMinSpeedFilter').on('change', function() {
         fleetPage = 1;
         loadFleetData();
     });
@@ -2304,6 +2325,7 @@ $(document).ready(function() {
             shift: $('#filterShift').val(),
             posisi: $('#fleetPosisiFilter').val(),
             color: $('#fleetColorFilter').val(),
+            min_speed: $('#fleetMinSpeedFilter').val(),
             search: $('#fleetSearchInput').val()
         };
         $.each(payload, function(k, v) {

@@ -335,6 +335,7 @@ class SpeedPerformanceController extends Controller
             'device_ids'   => $this->resolveSidebarDeviceIds($request),
             'color'        => $request->input('color'),
             'color_window' => $request->input('color_window', 'shift'),
+            'min_speed'    => $request->input('min_speed', FleetSpeedPerformanceService::DEFAULT_MIN_AVG_SPEED),
             'search'       => $request->input('search'),
         ];
 
@@ -640,18 +641,24 @@ class SpeedPerformanceController extends Controller
             'device_ids'   => $this->resolveSidebarDeviceIds($request),
             'color'        => $request->input('color'),
             'color_window' => $request->input('color_window', 'shift'),
+            'min_speed'    => $request->input('min_speed', FleetSpeedPerformanceService::DEFAULT_MIN_AVG_SPEED),
             'search'       => $request->input('search'),
         ];
 
         $result = $this->fleetService->getFleetPerformance($date, $shift, $filters);
         $meta = $result['meta'];
 
+        $minSpeedLabel = ($meta['min_speed'] ?? 0) > 0
+            ? '>= ' . number_format((float) $meta['min_speed'], 1) . ' km/h'
+            : 'Semua (> 0 km/h)';
+
         $metadata = [
-            'Tanggal'      => $meta['date'],
-            'Shift'        => $meta['shift_label'],
-            'Window 3 Jam' => $meta['w3_label'],
-            'Window 5 Jam' => $meta['w5_label'],
-            'Threshold'    => "Biru >= {$result['thresholds']['good_min']} | Kuning >= {$result['thresholds']['warn_min']} | Merah < {$result['thresholds']['warn_min']} km/h",
+            'Tanggal'               => $meta['date'],
+            'Shift'                 => $meta['shift_label'],
+            'Window 3 Jam'          => $meta['w3_label'],
+            'Window 5 Jam'          => $meta['w5_label'],
+            'Filter Min. Speed AVG' => $minSpeedLabel,
+            'Threshold'             => "Biru >= {$result['thresholds']['good_min']} | Kuning >= {$result['thresholds']['warn_min']} | Merah < {$result['thresholds']['warn_min']} km/h",
         ];
 
         $headers = [
