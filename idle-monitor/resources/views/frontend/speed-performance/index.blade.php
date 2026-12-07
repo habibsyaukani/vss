@@ -2047,7 +2047,8 @@ $(document).ready(function() {
             $('#legendWarnRange').text(wMin.toFixed(1) + '–' + wMax.toFixed(1));
             $('#legendUnderMax').text(wMin.toFixed(1));
             const activeMinSpd = Number(fleetMetaCache.min_speed ?? $('#fleetMinSpeedFilter').val() ?? 5);
-            $('#legendMinSpeed').text(activeMinSpd > 0 ? `≥ ${activeMinSpd.toFixed(1)}` : 'Semua (> 0)');
+            const fallbackNote = fleetMetaCache.bucket_fallback ? ' (perlu rollup bucket)' : '';
+            $('#legendMinSpeed').text((activeMinSpd > 0 ? `≥ ${activeMinSpd.toFixed(1)}` : 'Semua (> 0)') + fallbackNote);
             $('#inputGoodMin').val(gMin);
             $('#inputWarnMin').val(wMin);
 

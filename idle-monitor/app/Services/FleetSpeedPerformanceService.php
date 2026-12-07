@@ -6,12 +6,14 @@ use App\Models\Device;
 use App\Models\FleetSetting;
 use App\Models\FleetSettingUnit;
 use App\Models\GpsHourlyStat;
+use App\Models\GpsHourlySpeedBucket;
 use App\Models\GpsTrackRaw;
 use App\Models\SystemSetting;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 class FleetSpeedPerformanceService
 {
@@ -755,9 +757,11 @@ class FleetSpeedPerformanceService
         }
 
         $statsByDeviceSlot = [];
+        $bucketFallback = false;
         if (!empty($allDeviceIds)) {
-            $statsByDeviceSlot = $this->fetchHourlyStatsBatch(array_values($allDeviceIds), $windows, $minSpeed);
+            $statsByDeviceSlot = $this->fetchHourlyStatsBatch(array_values($allDeviceIds), $windows, $minSpeed, $bucketFallback);
         }
+        $meta['bucket_fallback'] = $bucketFallback;
 
         $w3Keys = $this->slotKeySet($windows['w3_slots']);
         $w5Keys = $this->slotKeySet($windows['w5_slots']);
@@ -895,62 +899,70 @@ class FleetSpeedPerformanceService
         ];
     }
 
-    private function hasCompositeSpeedIndex(): bool
+    private function applyWindowScope($query, array $windows): void
     {
-        return Cache::remember('gps_raw_has_composite_speed_idx', 3600, function () {
-            try {
-                $rows = DB::select("SHOW INDEX FROM gps_tracks_raw WHERE Key_name = 'idx_gps_raw_device_time_speed'");
-                return !empty($rows);
-            } catch (\Throwable $e) {
-                return false;
-            }
-        });
+        if ($windows['shift'] === 'shift2') {
+            $baseDate = $windows['date'];
+            $nextDate = $windows['next_date'];
+            $query->where(function ($q) use ($baseDate, $nextDate) {
+                $q->where(function ($q1) use ($baseDate) {
+                    $q1->where('record_date', $baseDate)->where('record_hour', '>=', 19);
+                })->orWhere(function ($q2) use ($nextDate) {
+                    $q2->where('record_date', $nextDate)->where('record_hour', '<=', 6);
+                });
+            });
+        } else {
+            $hours = array_map(fn ($s) => $s['hour'], $windows['slots']);
+            $query->where('record_date', $windows['date'])
+                ->whereIn('record_hour', $hours);
+        }
     }
 
-    private function fetchHourlyStatsBatch(array $deviceIds, array $windows, float $minSpeed = self::DEFAULT_MIN_AVG_SPEED): array
+    private function hasBucketsTable(): bool
+    {
+        if (Cache::get('has_gps_hourly_speed_buckets_tbl') === true) {
+            return true;
+        }
+        $exists = Schema::hasTable('gps_hourly_speed_buckets');
+        if ($exists) {
+            Cache::put('has_gps_hourly_speed_buckets_tbl', true, 3600);
+        }
+        return $exists;
+    }
+
+    private function fetchHourlyStatsBatch(array $deviceIds, array $windows, float $minSpeed = self::DEFAULT_MIN_AVG_SPEED, bool &$bucketFallback = false): array
     {
         $indexed = [];
+        $bucketFallback = false;
 
         try {
-            if ($minSpeed > 0 && !empty($windows['slots'])) {
-                $firstSlot = $windows['slots'][0];
-                $lastSlot = end($windows['slots']);
-                $startCarbon = Carbon::parse($firstSlot['date'])->setHour($firstSlot['hour'])->setMinute(0)->setSecond(0);
-                $endCarbon = Carbon::parse($lastSlot['date'])->setHour($lastSlot['hour'])->setMinute(59)->setSecond(59);
-                $now = Carbon::now();
+            $useBuckets = ($minSpeed > 0) && $this->hasBucketsTable();
 
-                if ($now->lt($startCarbon)) {
-                    return [];
-                }
-                if ($endCarbon->gt($now)) {
-                    $endCarbon = $now;
-                }
+            if ($useBuckets) {
+                $bucketScope = GpsHourlySpeedBucket::query();
+                $this->applyWindowScope($bucketScope, $windows);
+                $hasBucketData = $bucketScope->exists();
 
-                $rangeStart = $startCarbon->format('Y-m-d H:i:s');
-                $rangeEnd = $endCarbon->format('Y-m-d H:i:s');
-                $fromRaw = $this->hasCompositeSpeedIndex()
-                    ? 'gps_tracks_raw FORCE INDEX (idx_gps_raw_device_time_speed)'
-                    : 'gps_tracks_raw FORCE INDEX (gps_tracks_raw_gps_time_index)';
-
-                foreach (array_chunk($deviceIds, 80) as $deviceChunk) {
-                    $rows = GpsTrackRaw::from(DB::raw($fromRaw))
-                        ->select(
+                if ($hasBucketData) {
+                    $minBucket = min((int) floor($minSpeed), 15);
+                    $bQuery = GpsHourlySpeedBucket::select(
                             'device_id',
-                            DB::raw('DATE(gps_time) as record_date'),
-                            DB::raw('HOUR(gps_time) as record_hour'),
-                            DB::raw('MAX(speed) as max_speed'),
-                            DB::raw('SUM(speed) as sum_speed'),
-                            DB::raw('COUNT(*) as total_records')
+                            'record_date',
+                            'record_hour',
+                            DB::raw('MAX(max_speed) as max_speed'),
+                            DB::raw('SUM(sum_speed) as sum_speed'),
+                            DB::raw('SUM(total_records) as total_records')
                         )
-                        ->whereIn('device_id', $deviceChunk)
-                        ->where('gps_time', '>=', $rangeStart)
-                        ->where('gps_time', '<=', $rangeEnd)
-                        ->where('speed', '>=', $minSpeed)
-                        ->groupBy('device_id', DB::raw('DATE(gps_time)'), DB::raw('HOUR(gps_time)'))
-                        ->get();
+                        ->whereIn('device_id', $deviceIds)
+                        ->where('speed_bucket', '>=', $minBucket)
+                        ->where('total_records', '>', 0)
+                        ->groupBy('device_id', 'record_date', 'record_hour');
+                    $this->applyWindowScope($bQuery, $windows);
 
-                    foreach ($rows as $row) {
-                        $dateStr = substr((string) $row->record_date, 0, 10);
+                    foreach ($bQuery->get() as $row) {
+                        $dateStr = $row->record_date instanceof Carbon
+                            ? $row->record_date->format('Y-m-d')
+                            : substr((string) $row->record_date, 0, 10);
                         $slotKey = $dateStr . '|' . (int) $row->record_hour;
                         $devId = (string) $row->device_id;
 
@@ -960,43 +972,38 @@ class FleetSpeedPerformanceService
                             'max'   => (float) $row->max_speed,
                         ];
                     }
+                } else {
+                    // Tanggal ini belum memiliki bucket rollup -> fallback cepat ke gps_hourly_stats
+                    $useBuckets = false;
+                    $statScope = GpsHourlyStat::query();
+                    $this->applyWindowScope($statScope, $windows);
+                    if ($statScope->exists()) {
+                        $bucketFallback = true;
+                    }
                 }
-
-                return $indexed;
+            } elseif ($minSpeed > 0) {
+                $bucketFallback = true;
             }
 
-            $query = GpsHourlyStat::select('device_id', 'record_date', 'record_hour', 'max_speed', 'sum_speed', 'total_records')
-                ->whereIn('device_id', $deviceIds)
-                ->where('total_records', '>', 0);
+            if (!$useBuckets) {
+                $query = GpsHourlyStat::select('device_id', 'record_date', 'record_hour', 'max_speed', 'sum_speed', 'total_records')
+                    ->whereIn('device_id', $deviceIds)
+                    ->where('total_records', '>', 0);
+                $this->applyWindowScope($query, $windows);
 
-            if ($windows['shift'] === 'shift2') {
-                $baseDate = $windows['date'];
-                $nextDate = $windows['next_date'];
-                $query->where(function ($q) use ($baseDate, $nextDate) {
-                    $q->where(function ($q1) use ($baseDate) {
-                        $q1->where('record_date', $baseDate)->where('record_hour', '>=', 19);
-                    })->orWhere(function ($q2) use ($nextDate) {
-                        $q2->where('record_date', $nextDate)->where('record_hour', '<=', 6);
-                    });
-                });
-            } else {
-                $hours = array_map(fn ($s) => $s['hour'], $windows['slots']);
-                $query->where('record_date', $windows['date'])
-                    ->whereIn('record_hour', $hours);
-            }
+                foreach ($query->get() as $row) {
+                    $dateStr = $row->record_date instanceof Carbon
+                        ? $row->record_date->format('Y-m-d')
+                        : substr((string) $row->record_date, 0, 10);
+                    $slotKey = $dateStr . '|' . (int) $row->record_hour;
+                    $devId = (string) $row->device_id;
 
-            foreach ($query->get() as $row) {
-                $dateStr = $row->record_date instanceof Carbon
-                    ? $row->record_date->format('Y-m-d')
-                    : substr((string) $row->record_date, 0, 10);
-                $slotKey = $dateStr . '|' . (int) $row->record_hour;
-                $devId = (string) $row->device_id;
-
-                $indexed[$devId][$slotKey] = [
-                    'sum'   => (float) $row->sum_speed,
-                    'count' => (int) $row->total_records,
-                    'max'   => (float) $row->max_speed,
-                ];
+                    $indexed[$devId][$slotKey] = [
+                        'sum'   => (float) $row->sum_speed,
+                        'count' => (int) $row->total_records,
+                        'max'   => (float) $row->max_speed,
+                    ];
+                }
             }
 
             $now = Carbon::now();
@@ -1004,8 +1011,7 @@ class FleetSpeedPerformanceService
             $shiftSlotKeys = $this->slotKeySet($windows['slots']);
 
             if (isset($shiftSlotKeys[$currentSlotKey])) {
-                // Cek per device (bukan global boolean) supaya unit yang baru masuk jam berjalan
-                // (misal beberapa menit awal sesi Pagi/Siang) tetap langsung tampil meski sebagian unit sudah rollup
+                // Cek per device untuk jam berjalan saat ini (window <= 60 menit)
                 $missingDeviceIds = [];
                 foreach ($deviceIds as $did) {
                     $sDid = (string) $did;
@@ -1018,7 +1024,7 @@ class FleetSpeedPerformanceService
                     $hourStart = $now->copy()->startOfHour()->format('Y-m-d H:i:s');
                     $hourEnd = $now->format('Y-m-d H:i:s');
 
-                    $realtimeRows = GpsTrackRaw::from(DB::raw('gps_tracks_raw FORCE INDEX (gps_tracks_raw_gps_time_index)'))
+                    $rtQuery = GpsTrackRaw::from(DB::raw('gps_tracks_raw FORCE INDEX (gps_tracks_raw_gps_time_index)'))
                         ->select(
                             'device_id',
                             DB::raw('MAX(COALESCE(speed_decimal, speed)) as max_speed'),
@@ -1028,11 +1034,15 @@ class FleetSpeedPerformanceService
                         ->whereIn('device_id', $missingDeviceIds)
                         ->where('gps_time', '>=', $hourStart)
                         ->where('gps_time', '<=', $hourEnd)
-                        ->where('speed', '>', 0)
-                        ->groupBy('device_id')
-                        ->get();
+                        ->groupBy('device_id');
 
-                    foreach ($realtimeRows as $rt) {
+                    if ($minSpeed > 0) {
+                        $rtQuery->where('speed', '>=', $minSpeed);
+                    } else {
+                        $rtQuery->where('speed', '>', 0);
+                    }
+
+                    foreach ($rtQuery->get() as $rt) {
                         $devId = (string) $rt->device_id;
                         $indexed[$devId][$currentSlotKey] = [
                             'sum'   => (float) $rt->sum_speed,
