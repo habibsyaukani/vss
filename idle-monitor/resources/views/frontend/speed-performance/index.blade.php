@@ -945,7 +945,6 @@
                     @foreach($mccAreaOptions ?? [] as $areaKey => $areaLabel)
                         <option value="{{ $areaKey }}">{{ $areaLabel }}</option>
                     @endforeach
-                    <option value="UMUM">Data Lama (Umum)</option>
                 </select>
             @elseif(!empty($currentMccLabel))
                 <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-2" style="font-size: 12px;">
@@ -1193,7 +1192,6 @@
                                         @foreach($mccAreaOptions ?? [] as $areaKey => $areaLabel)
                                             <option value="{{ $areaKey }}">{{ $areaLabel }}</option>
                                         @endforeach
-                                        <option value="UMUM">Data Lama (Umum)</option>
                                     </select>
                                 @endif
                             </div>
@@ -1250,11 +1248,9 @@
                                 <div class="mb-2">
                                     <label class="form-label small fw-bold mb-1">Area Pit MCC <span class="text-danger">*</span></label>
                                     <select class="form-select form-select-sm fw-semibold" id="fleetFormMccArea" style="max-width: 280px;">
-                                        <option value="">-- Pilih Area MCC --</option>
                                         @foreach($mccAreaOptions ?? [] as $areaKey => $areaLabel)
                                             <option value="{{ $areaKey }}">{{ $areaLabel }}</option>
                                         @endforeach
-                                        <option value="UMUM">Data Lama (Umum)</option>
                                     </select>
                                 </div>
                             @endif
@@ -1364,20 +1360,7 @@
 
                 <!-- SUB-TAB 3: IMPORT EXCEL / COPY-PASTE & SALIN SHIFT -->
                 <div id="modalTabPaneImport" style="display: none;">
-                    @if($canManageAllMcc ?? false)
-                        <div class="alert alert-warning border py-2 px-3 mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
-                            <div class="small fw-semibold text-dark">
-                                <i class="fas fa-sitemap text-warning me-1"></i>
-                                <strong>Area MCC Tujuan:</strong> Pilih pit MCC sebelum Import atau Salin data agar data tidak tercampur.
-                            </div>
-                            <select id="modalUploadMccArea" class="form-select form-select-sm bg-white fw-semibold" style="min-width: 230px; width: auto;">
-                                <option value="">-- Pilih Area MCC Tujuan --</option>
-                                @foreach($mccAreaOptions ?? [] as $areaKey => $areaLabel)
-                                    <option value="{{ $areaKey }}">{{ $areaLabel }}</option>
-                                @endforeach
-                            </select>
-                        </div>
-                    @elseif(!empty($currentMccLabel))
+                    @if(!($canManageAllMcc ?? false) && !empty($currentMccLabel))
                         <div class="alert alert-info border py-2 px-3 mb-3 small">
                             <i class="fas fa-lock me-1"></i> Import &amp; salin Settingan Fleet Anda otomatis disimpan khusus ke <strong>{{ $currentMccLabel }}</strong>.
                         </div>
@@ -1393,11 +1376,27 @@
                                 </div>
                                 <div class="card-body py-2 px-3">
                                     <div class="row g-2 align-items-end">
-                                        <div class="col-md-6">
-                                            <label class="form-label small fw-semibold mb-1">Pilih File Excel (.xlsx, .xls, .csv)</label>
-                                            <input type="file" class="form-control form-control-sm" id="fleetExcelFile" accept=".xlsx,.xls,.csv,.txt">
-                                        </div>
-                                        <div class="col-md-6 d-flex flex-wrap gap-2">
+                                        @if($canManageAllMcc ?? false)
+                                            <div class="col-md-3">
+                                                <label class="form-label small fw-semibold mb-1">Area MCC</label>
+                                                <select class="form-select form-select-sm fw-semibold" id="fleetImportMccArea">
+                                                    @foreach($mccAreaOptions ?? [] as $areaKey => $areaLabel)
+                                                        <option value="{{ $areaKey }}">{{ $areaLabel }}</option>
+                                                    @endforeach
+                                                </select>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label class="form-label small fw-semibold mb-1">Pilih File Excel (.xlsx, .xls, .csv)</label>
+                                                <input type="file" class="form-control form-control-sm" id="fleetExcelFile" accept=".xlsx,.xls,.csv,.txt">
+                                            </div>
+                                            <div class="col-md-5 d-flex flex-wrap gap-2">
+                                        @else
+                                            <div class="col-md-6">
+                                                <label class="form-label small fw-semibold mb-1">Pilih File Excel (.xlsx, .xls, .csv)</label>
+                                                <input type="file" class="form-control form-control-sm" id="fleetExcelFile" accept=".xlsx,.xls,.csv,.txt">
+                                            </div>
+                                            <div class="col-md-6 d-flex flex-wrap gap-2">
+                                        @endif
                                             <button type="button" class="btn btn-outline-primary btn-sm fw-semibold" id="btnPreviewImport">
                                                 <i class="fas fa-eye me-1"></i> Preview Hasil Baca
                                             </button>
@@ -1457,13 +1456,11 @@
                                         </div>
                                         @if($canManageAllMcc ?? false)
                                             <div class="mb-2">
-                                                <label class="form-label small fw-semibold mb-1">Area Sumber</label>
-                                                <select class="form-select form-select-sm" id="copySourceMccArea">
-                                                    <option value="">Sama dengan Area Tujuan</option>
+                                                <label class="form-label small fw-semibold mb-1">Area MCC</label>
+                                                <select class="form-select form-select-sm fw-semibold" id="copySourceMccArea">
                                                     @foreach($mccAreaOptions ?? [] as $areaKey => $areaLabel)
                                                         <option value="{{ $areaKey }}">{{ $areaLabel }}</option>
                                                     @endforeach
-                                                    <option value="UMUM">Data Lama (Umum)</option>
                                                 </select>
                                             </div>
                                         @endif
@@ -1547,8 +1544,8 @@ $(document).ready(function() {
         return CAN_MANAGE_ALL_MCC ? ($('#fleetMccAreaFilter').val() || '') : (USER_MCC_AREA || '');
     }
 
-    function getSelectedModalUploadMccArea() {
-        return CAN_MANAGE_ALL_MCC ? ($('#modalUploadMccArea').val() || '') : (USER_MCC_AREA || '');
+    function getSelectedImportMccArea() {
+        return CAN_MANAGE_ALL_MCC ? ($('#fleetImportMccArea').val() || 'UTARA') : (USER_MCC_AREA || '');
     }
 
     function getAreaVisualMeta(areaCode) {
@@ -2674,7 +2671,7 @@ $(document).ready(function() {
         $('#fleetEditId').val('');
         $('#fleetEditMccArea').val('');
         if (CAN_MANAGE_ALL_MCC) {
-            $('#fleetFormMccArea').val(getSelectedModalUploadMccArea() || '');
+            $('#fleetFormMccArea').val(getSelectedImportMccArea() || 'UTARA');
         }
         $('#fleetInputPcCode').val('');
         $('#fleetInputPosisi').val('');
@@ -2865,7 +2862,7 @@ $(document).ready(function() {
         const date = $('#copySourceDate').val();
         const shift = $('#copySourceShift').val() || 'shift1';
         const sourceArea = CAN_MANAGE_ALL_MCC
-            ? ($('#copySourceMccArea').val() || $('#modalUploadMccArea').val() || '')
+            ? ($('#copySourceMccArea').val() || 'UTARA')
             : (USER_MCC_AREA || '');
         if (!date) {
             $('#copySourceInfo').text('Pilih tanggal sumber.');
@@ -2880,7 +2877,7 @@ $(document).ready(function() {
                 data: { date, shift, mcc_area: sourceArea }
             });
             const cnt = (resp.data || []).length;
-            const areaTxt = sourceArea ? getAreaVisualMeta(sourceArea).label : 'semua area';
+            const areaTxt = getAreaVisualMeta(sourceArea).label;
             $('#copySourceInfo').html(cnt > 0
                 ? `<span class="text-success fw-semibold"><i class="fas fa-check-circle me-1"></i>Tersedia ${cnt} PC (${escapeHtml(areaTxt)}) pada sumber ini</span>`
                 : `<span class="text-muted">Belum ada data (0 PC - ${escapeHtml(areaTxt)}) pada sumber ini</span>`);
@@ -2937,12 +2934,9 @@ $(document).ready(function() {
     function openFleetSettingModal(initialTab = 'list') {
         if (CAN_MANAGE_ALL_MCC) {
             const dashArea = $('#fleetMccAreaFilter').val() || '';
-            if (['UTARA', 'SELATAN', 'JO SELATAN'].includes(dashArea)) {
-                $('#modalUploadMccArea').val(dashArea);
-            } else {
-                $('#modalUploadMccArea').val('');
-            }
-            $('#copySourceMccArea').val('');
+            const defaultArea = ['UTARA', 'SELATAN', 'JO SELATAN'].includes(dashArea) ? dashArea : 'UTARA';
+            $('#fleetImportMccArea').val(defaultArea);
+            $('#copySourceMccArea').val(defaultArea);
             $('#savedFleetAreaFilter').val('');
         }
         savedAreaFilter = '';
@@ -2984,7 +2978,7 @@ $(document).ready(function() {
 
     $('#btnOpenFleetSetting').on('click', () => openFleetSettingModal('import'));
     $('#btnEmptyOpenSetting').on('click', () => openFleetSettingModal('import'));
-    $('#copySourceDate, #copySourceShift, #copySourceMccArea, #modalUploadMccArea').on('change', checkCopySourceAvailability);
+    $('#copySourceDate, #copySourceShift, #copySourceMccArea').on('change', checkCopySourceAvailability);
     $('#btnReloadSettingList').on('click', loadSavedFleetSettings);
     $('#btnResetFleetForm').on('click', resetSingleFleetForm);
     $('#btnTogglePasteArea').on('click', function() { $('#pasteMatrixWrap').slideToggle(150); });
@@ -2999,7 +2993,7 @@ $(document).ready(function() {
         const aMeta = getAreaVisualMeta(fArea);
         $('#fleetEditId').val(f.id);
         $('#fleetEditMccArea').val(fArea);
-        if (CAN_MANAGE_ALL_MCC) {
+        if (CAN_MANAGE_ALL_MCC && ['UTARA', 'SELATAN', 'JO SELATAN'].includes(fArea)) {
             $('#fleetFormMccArea').val(fArea);
         }
         $('#fleetInputPcCode').val(f.pc_code);
@@ -3116,13 +3110,7 @@ $(document).ready(function() {
         const fileEl = document.getElementById('fleetExcelFile');
         const file = fileEl && fileEl.files ? fileEl.files[0] : null;
         const rawText = ($('#fleetImportRawText').val() || '').trim();
-        const targetArea = getSelectedModalUploadMccArea();
-
-        if (!previewOnly && CAN_MANAGE_ALL_MCC && !targetArea) {
-            alert('Pilih Area MCC tujuan terlebih dahulu (MCC Utara, MCC Selatan, atau MCC JO Selatan) sebelum Import & Simpan.');
-            $('#modalUploadMccArea').focus();
-            return;
-        }
+        const targetArea = getSelectedImportMccArea();
 
         const formData = new FormData();
         formData.append('fleet_date', $('#filterDate').val());
@@ -3211,15 +3199,9 @@ $(document).ready(function() {
     });
 
     $('#btnCopyFleet').on('click', async function() {
-        const targetArea = getSelectedModalUploadMccArea();
-        if (CAN_MANAGE_ALL_MCC && !targetArea) {
-            alert('Pilih Area MCC tujuan terlebih dahulu sebelum menyalin Settingan Fleet.');
-            $('#modalUploadMccArea').focus();
-            return;
-        }
-        const sourceArea = CAN_MANAGE_ALL_MCC
-            ? ($('#copySourceMccArea').val() || targetArea)
-            : targetArea;
+        const copyArea = CAN_MANAGE_ALL_MCC
+            ? ($('#copySourceMccArea').val() || 'UTARA')
+            : (USER_MCC_AREA || '');
         const $btn = $(this);
         $btn.prop('disabled', true);
         try {
@@ -3230,10 +3212,10 @@ $(document).ready(function() {
                 data: {
                     source_date: $('#copySourceDate').val(),
                     source_shift: $('#copySourceShift').val(),
-                    source_area: sourceArea,
+                    source_area: copyArea,
                     target_date: $('#filterDate').val(),
                     target_shift: $('#filterShift').val(),
-                    mcc_area: targetArea
+                    mcc_area: copyArea
                 }
             });
             await loadSavedFleetSettings();
