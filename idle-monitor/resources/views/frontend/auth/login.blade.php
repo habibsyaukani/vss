@@ -629,7 +629,7 @@
 
                     <!-- Role Badge -->
                     <div class="role-badge-text">
-                        <i class="fas fa-shield-alt"></i> Available for Admin & Fleet Manager roles
+                        <i class="fas fa-shield-alt"></i> Available for Admin, Fleet Manager &amp; MCC roles
                     </div>
                 </div>
             </div>

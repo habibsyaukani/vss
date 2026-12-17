@@ -12,9 +12,16 @@ class FleetSetting extends Model
 
     protected $table = 'fleet_settings';
 
+    public const MCC_AREAS = [
+        'UTARA'      => 'MCC Utara',
+        'SELATAN'    => 'MCC Selatan',
+        'JO SELATAN' => 'MCC JO Selatan',
+    ];
+
     protected $fillable = [
         'fleet_date',
         'shift',
+        'mcc_area',
         'pc_code',
         'posisi',
         'status',
@@ -23,6 +30,45 @@ class FleetSetting extends Model
         'notes',
         'created_by',
     ];
+
+    public static function normalizeMccArea(?string $area): ?string
+    {
+        $val = preg_replace('/\s+/', ' ', strtoupper(trim((string) $area)));
+        if ($val === '' || $val === 'ALL') {
+            return null;
+        }
+        $val = preg_replace('/^MCC\s+/', '', $val);
+
+        return match ($val) {
+            'UTARA'                    => 'UTARA',
+            'SELATAN'                  => 'SELATAN',
+            'JOSELATAN', 'JO SELATAN'  => 'JO SELATAN',
+            'UMUM'                     => 'UMUM',
+            default                    => $val,
+        };
+    }
+
+    public static function mccAreaLabel(?string $area): string
+    {
+        $norm = self::normalizeMccArea($area) ?? 'UMUM';
+        if (isset(self::MCC_AREAS[$norm])) {
+            return self::MCC_AREAS[$norm];
+        }
+        if ($norm === 'UMUM') {
+            return 'Data Lama (Umum)';
+        }
+        return 'MCC ' . $norm;
+    }
+
+    public static function mccAreaOrder(?string $area): int
+    {
+        return match (self::normalizeMccArea($area)) {
+            'UTARA'      => 1,
+            'SELATAN'    => 2,
+            'JO SELATAN' => 3,
+            default      => 9,
+        };
+    }
 
     protected $casts = [
         'fleet_date'  => 'date:Y-m-d',
@@ -35,3 +81,4 @@ class FleetSetting extends Model
         return $this->hasMany(FleetSettingUnit::class, 'fleet_setting_id')->orderBy('id');
     }
 }
+

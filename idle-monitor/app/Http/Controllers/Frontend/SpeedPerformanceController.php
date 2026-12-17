@@ -12,6 +12,7 @@ use Yajra\DataTables\Facades\DataTables;
 use Illuminate\Support\Facades\DB;
 use App\Services\ExcelExportService;
 use App\Services\FleetSpeedPerformanceService;
+use Illuminate\Http\Exceptions\HttpResponseException;
 
 class SpeedPerformanceController extends Controller
 {
@@ -43,6 +44,12 @@ class SpeedPerformanceController extends Controller
         $sidebar['posisiSuggestions'] = collect([
             'F1', 'F2', 'C1', 'C2', 'LOW WALL C2', 'S BOBOHO', 'E1 SUMP', 'JL JOS', '3 RODA',
         ])->merge($catalog['locations'])->unique()->values()->all();
+
+        $user = auth()->user();
+        $sidebar['canManageAllMcc'] = $user ? $user->canAccessAllMcc() : false;
+        $sidebar['currentMccArea'] = $user ? $user->normalizedMccArea() : null;
+        $sidebar['currentMccLabel'] = $user ? $user->mccAreaLabel() : null;
+        $sidebar['mccAreaOptions'] = FleetSetting::MCC_AREAS;
 
         return view('frontend.speed-performance.index', $sidebar);
     }
@@ -336,6 +343,7 @@ class SpeedPerformanceController extends Controller
             'color'        => $request->input('color'),
             'color_window' => $request->input('color_window', 'shift'),
             'min_speed'    => $request->input('min_speed', FleetSpeedPerformanceService::DEFAULT_MIN_AVG_SPEED),
+            'mcc_area'     => $this->resolveAuthorizedMccArea($request, false),
             'search'       => $request->input('search'),
         ];
 
@@ -360,12 +368,20 @@ class SpeedPerformanceController extends Controller
 
         $date = $request->input('date', date('Y-m-d'));
         $shift = $request->input('shift', 'shift1');
-        $target = $this->fleetService->resolveManagedShiftTarget($date, $shift);
+        $area = $this->resolveAuthorizedMccArea($request, false);
+        $target = $this->fleetService->resolveManagedShiftTarget($date, $shift, $area);
         $deviceIndex = $this->fleetService->getDeviceIndex();
 
-        $settings = FleetSetting::with('units')
+        $query = FleetSetting::with('units')
             ->where('fleet_date', $target['date'])
-            ->where('shift', $target['shift'])
+            ->where('shift', $target['shift']);
+
+        if ($area !== null) {
+            $query->where('mcc_area', $area);
+        }
+
+        $settings = $query
+            ->orderByRaw("FIELD(mcc_area, 'UTARA', 'SELATAN', 'JO SELATAN', 'UMUM')")
             ->orderBy('pc_code')
             ->get()
             ->map(function (FleetSetting $fleet) use ($deviceIndex) {
@@ -383,18 +399,23 @@ class SpeedPerformanceController extends Controller
                     ];
                 })->values();
 
+                $normArea = FleetSetting::normalizeMccArea($fleet->mcc_area) ?? 'UMUM';
+
                 return [
-                    'id'            => $fleet->id,
-                    'fleet_date'    => $fleet->fleet_date?->format('Y-m-d'),
-                    'shift'         => $fleet->shift,
-                    'pc_code'       => $fleet->pc_code,
-                    'posisi'        => $fleet->posisi,
-                    'status'        => $fleet->status,
-                    'target_good'   => $fleet->target_good,
-                    'target_warn'   => $fleet->target_warn,
-                    'notes'         => $fleet->notes,
-                    'hd_codes_text' => $units->pluck('hd_code')->implode(', '),
-                    'units'         => $units,
+                    'id'             => $fleet->id,
+                    'fleet_date'     => $fleet->fleet_date?->format('Y-m-d'),
+                    'shift'          => $fleet->shift,
+                    'mcc_area'       => $normArea,
+                    'mcc_area_label' => FleetSetting::mccAreaLabel($normArea),
+                    'mcc_area_order' => FleetSetting::mccAreaOrder($normArea),
+                    'pc_code'        => $fleet->pc_code,
+                    'posisi'         => $fleet->posisi,
+                    'status'         => $fleet->status,
+                    'target_good'    => $fleet->target_good,
+                    'target_warn'    => $fleet->target_warn,
+                    'notes'          => $fleet->notes,
+                    'hd_codes_text'  => $units->pluck('hd_code')->implode(', '),
+                    'units'          => $units,
                 ];
             });
 
@@ -431,9 +452,28 @@ class SpeedPerformanceController extends Controller
             'hd_codes'    => 'nullable|string|max:5000',
         ]);
 
-        $target = $this->fleetService->resolveManagedShiftTarget($validated['fleet_date'], $validated['shift']);
+        $user = auth()->user();
+        if (!empty($validated['id'])) {
+            $existing = FleetSetting::findOrFail($validated['id']);
+            if ($user && $user->isMcc() && FleetSetting::normalizeMccArea($existing->mcc_area) !== $user->normalizedMccArea()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Anda tidak berhak mengubah Settingan Fleet milik area MCC lain.',
+                ], 403);
+            }
+            $area = ($user && $user->isMcc())
+                ? $user->normalizedMccArea()
+                : (FleetSetting::normalizeMccArea($request->input('mcc_area'))
+                    ?: FleetSetting::normalizeMccArea($existing->mcc_area)
+                    ?: 'UMUM');
+        } else {
+            $area = $this->resolveAuthorizedMccArea($request, true);
+        }
+
+        $target = $this->fleetService->resolveManagedShiftTarget($validated['fleet_date'], $validated['shift'], $area);
         $validated['fleet_date'] = $target['date'];
         $validated['shift'] = $target['shift'];
+        $validated['mcc_area'] = $area;
 
         $res = $this->fleetService->saveFleetSetting($validated, auth()->id());
 
@@ -531,17 +571,20 @@ class SpeedPerformanceController extends Controller
             ]);
         }
 
-        $target = $this->fleetService->resolveManagedShiftTarget($validated['fleet_date'], $validated['shift']);
+        $area = $this->resolveAuthorizedMccArea($request, true);
+        $target = $this->fleetService->resolveManagedShiftTarget($validated['fleet_date'], $validated['shift'], $area);
 
         $res = $this->fleetService->importParsedItems(
             $target['date'],
             $target['shift'],
             $parsedItems,
-            auth()->id()
+            auth()->id(),
+            $area
         );
 
         $skippedEmpty = (int) ($res['skipped_empty'] ?? 0);
-        $msg = "Berhasil mengimpor {$res['imported']} PC yang memiliki unit.";
+        $areaLabel = FleetSetting::mccAreaLabel($area);
+        $msg = "Berhasil mengimpor {$res['imported']} PC untuk {$areaLabel}.";
         if ($skippedEmpty > 0) {
             $msg .= " ({$skippedEmpty} PC tanpa unit dilewati)";
         }
@@ -565,26 +608,35 @@ class SpeedPerformanceController extends Controller
             'target_shift' => 'required|string|max:32',
         ]);
 
-        $target = $this->fleetService->resolveManagedShiftTarget($validated['target_date'], $validated['target_shift']);
+        $user = auth()->user();
+        $targetArea = $this->resolveAuthorizedMccArea($request, true);
+        $sourceArea = ($user && $user->isMcc())
+            ? $targetArea
+            : (FleetSetting::normalizeMccArea($request->input('source_area')) ?: $targetArea);
+
+        $target = $this->fleetService->resolveManagedShiftTarget($validated['target_date'], $validated['target_shift'], $targetArea);
 
         $copied = $this->fleetService->copyFromDateShift(
             $validated['source_date'],
             $validated['source_shift'],
             $target['date'],
             $target['shift'],
-            auth()->id()
+            auth()->id(),
+            $sourceArea,
+            $targetArea
         );
 
         if ($copied === 0) {
             return response()->json([
                 'success' => false,
-                'message' => 'Tidak ada Settingan Fleet pada tanggal dan shift sumber yang dipilih.',
+                'message' => 'Tidak ada Settingan Fleet pada tanggal, shift, dan area sumber yang dipilih.',
             ], 404);
         }
 
+        $areaLabel = FleetSetting::mccAreaLabel($targetArea);
         return response()->json([
             'success' => true,
-            'message' => "Berhasil menyalin {$copied} PC dari {$validated['source_date']} ({$validated['source_shift']}).",
+            'message' => "Berhasil menyalin {$copied} PC ke {$areaLabel} dari {$validated['source_date']} ({$validated['source_shift']}).",
             'copied'  => $copied,
         ]);
     }
@@ -592,6 +644,13 @@ class SpeedPerformanceController extends Controller
     public function deleteFleetSetting(int $id)
     {
         $fleet = FleetSetting::findOrFail($id);
+        $user = auth()->user();
+        if ($user && $user->isMcc() && FleetSetting::normalizeMccArea($fleet->mcc_area) !== $user->normalizedMccArea()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Anda tidak berhak menghapus Settingan Fleet milik area MCC lain.',
+            ], 403);
+        }
         $pcCode = $fleet->pc_code;
         $fleet->delete();
         $this->fleetService->invalidateCache();
@@ -642,6 +701,7 @@ class SpeedPerformanceController extends Controller
             'color'        => $request->input('color'),
             'color_window' => $request->input('color_window', 'shift'),
             'min_speed'    => $request->input('min_speed', FleetSpeedPerformanceService::DEFAULT_MIN_AVG_SPEED),
+            'mcc_area'     => $this->resolveAuthorizedMccArea($request, false),
             'search'       => $request->input('search'),
         ];
 
@@ -652,9 +712,14 @@ class SpeedPerformanceController extends Controller
             ? '>= ' . number_format((float) $meta['min_speed'], 1) . ' km/h'
             : 'Semua (> 0 km/h)';
 
+        $areaLabel = !empty($filters['mcc_area'])
+            ? FleetSetting::mccAreaLabel($filters['mcc_area'])
+            : 'Semua Area (MCC Utara, MCC Selatan, MCC JO Selatan)';
+
         $metadata = [
             'Tanggal'               => $meta['date'],
             'Shift'                 => $meta['shift_label'],
+            'Area MCC'              => $areaLabel,
             'Window 3 Jam'          => $meta['w3_label'],
             'Window 5 Jam'          => $meta['w5_label'],
             'Filter Min. Speed AVG' => $minSpeedLabel,
@@ -688,9 +753,18 @@ class SpeedPerformanceController extends Controller
             'export-fleet-speed-performance-' . $meta['date'] . '-' . $shift . '.xls',
             'FLEET SPEED PERFORMANCE REPORT (PER PC)',
             $headers,
-            function ($out) use ($result, $badgeClassMap) {
+            function ($out) use ($result, $badgeClassMap, $meta) {
                 $serial = 1;
+                $lastArea = null;
                 foreach ($result['rows'] as $row) {
+                    $rowArea = $row['mcc_area'] ?? 'UMUM';
+                    if ($lastArea !== $rowArea) {
+                        $areaTitle = strtoupper($row['mcc_area_label'] ?? FleetSetting::mccAreaLabel($rowArea));
+                        fwrite($out, '    <tr style="background-color:#dbeafe;color:#1e3a8a;font-weight:bold;">' . "\n");
+                        fwrite($out, '      <td colspan="12" class="text-left" style="padding:8px 10px;">' . htmlspecialchars($areaTitle . ' — ' . ($meta['shift_label'] ?? '')) . '</td>' . "\n");
+                        fwrite($out, '    </tr>' . "\n");
+                        $lastArea = $rowArea;
+                    }
                     $rowClass = ($serial % 2 === 0) ? 'row-even' : 'row-odd';
                     $c3 = $badgeClassMap[$row['status_3h']['level'] ?? 'nodata'] ?? 'text-center';
                     $c5 = $badgeClassMap[$row['status_5h']['level'] ?? 'nodata'] ?? 'text-center';
@@ -732,5 +806,32 @@ class SpeedPerformanceController extends Controller
         }
 
         return array_values($rawIds);
+    }
+
+    private function resolveAuthorizedMccArea(Request $request, bool $requiredForWrite = false): ?string
+    {
+        $user = auth()->user();
+
+        if ($user && $user->isMcc()) {
+            $area = $user->normalizedMccArea();
+            if (!$area || !array_key_exists($area, FleetSetting::MCC_AREAS)) {
+                throw new HttpResponseException(response()->json([
+                    'success' => false,
+                    'message' => 'Akun Tim MCC Anda belum memiliki Area Pit yang valid. Hubungi Administrator.',
+                ], 403));
+            }
+            return $area;
+        }
+
+        $requested = FleetSetting::normalizeMccArea($request->input('mcc_area'));
+
+        if ($requiredForWrite && (!$requested || !array_key_exists($requested, FleetSetting::MCC_AREAS))) {
+            throw new HttpResponseException(response()->json([
+                'success' => false,
+                'message' => 'Pilih Area MCC tujuan (MCC Utara, MCC Selatan, atau MCC JO Selatan) terlebih dahulu.',
+            ], 422));
+        }
+
+        return $requested;
     }
 }

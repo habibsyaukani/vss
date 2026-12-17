@@ -44,12 +44,25 @@
 
                         <div class="mb-3">
                             <label class="form-label">Role *</label>
-                            <select name="role" class="form-control @error('role') is-invalid @enderror" required>
+                            <select name="role" id="userRoleSelect" class="form-control @error('role') is-invalid @enderror" required>
                                 <option value="">-- Select Role --</option>
                                 <option value="admin" {{ old('role', $user->role ?? '') === 'admin' ? 'selected' : '' }}>Admin</option>
                                 <option value="fleet_manager" {{ old('role', $user->role ?? '') === 'fleet_manager' ? 'selected' : '' }}>Fleet Manager</option>
+                                <option value="mcc" {{ old('role', $user->role ?? '') === 'mcc' ? 'selected' : '' }}>Tim MCC (Per Area Pit)</option>
                             </select>
                             @error('role') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                        </div>
+
+                        <div class="mb-3" id="mccAreaFieldGroup" style="{{ old('role', $user->role ?? '') === 'mcc' ? '' : 'display:none;' }}">
+                            <label class="form-label">Area Pit MCC *</label>
+                            <select name="mcc_area" id="userMccAreaSelect" class="form-control @error('mcc_area') is-invalid @enderror">
+                                <option value="">-- Pilih Area MCC --</option>
+                                <option value="UTARA" {{ old('mcc_area', $user->mcc_area ?? '') === 'UTARA' ? 'selected' : '' }}>MCC Utara</option>
+                                <option value="SELATAN" {{ old('mcc_area', $user->mcc_area ?? '') === 'SELATAN' ? 'selected' : '' }}>MCC Selatan</option>
+                                <option value="JO SELATAN" {{ old('mcc_area', $user->mcc_area ?? '') === 'JO SELATAN' ? 'selected' : '' }}>MCC JO Selatan</option>
+                            </select>
+                            <small class="text-muted">Akun Tim MCC hanya bisa melihat &amp; mengelola Settingan Fleet (Per PC) pada area pit miliknya.</small>
+                            @error('mcc_area') <div class="invalid-feedback">{{ $message }}</div> @enderror
                         </div>
 
                         <div class="mb-3">
@@ -73,3 +86,28 @@
     </div>
 </div>
 @endsection
+
+@push('scripts')
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const roleSel = document.getElementById('userRoleSelect');
+    const mccGroup = document.getElementById('mccAreaFieldGroup');
+    const mccSel = document.getElementById('userMccAreaSelect');
+
+    function syncMccVisibility() {
+        if (!roleSel || !mccGroup || !mccSel) return;
+        const isMcc = roleSel.value === 'mcc';
+        mccGroup.style.display = isMcc ? '' : 'none';
+        mccSel.required = isMcc;
+        if (!isMcc) {
+            mccSel.value = '';
+        }
+    }
+
+    if (roleSel) {
+        roleSel.addEventListener('change', syncMccVisibility);
+        syncMccVisibility();
+    }
+});
+</script>
+@endpush

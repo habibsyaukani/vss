@@ -17,8 +17,8 @@ class FleetManagerMiddleware
             return redirect('/login');
         }
 
-        if (!in_array(auth()->user()->role, ['admin', 'fleet_manager'])) {
-            abort(403, 'Unauthorized. Fleet Manager or Admin access required.');
+        if (!in_array(auth()->user()->role, ['admin', 'fleet_manager', 'mcc'])) {
+            abort(403, 'Unauthorized. Fleet Manager, MCC, or Admin access required.');
         }
 
         if (auth()->user()->status !== 'active') {

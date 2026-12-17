@@ -619,6 +619,33 @@
         border-radius: 0 0 8px 8px;
         font-size: 12.5px;
     }
+    .fleet-area-kop-row td,
+    .saved-area-kop-row td {
+        padding: 9px 14px !important;
+        border-top: 2px solid #cbd5e1 !important;
+        border-bottom: 1px solid #cbd5e1 !important;
+    }
+    .fleet-area-kop-inner {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+    }
+    .fleet-area-kop-title {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 800;
+        font-size: 12px;
+        letter-spacing: 0.4px;
+        text-transform: uppercase;
+    }
+    .fleet-area-kop-stats {
+        font-size: 11.5px;
+        font-weight: 600;
+        color: #475569;
+    }
     .fleet-modal-tabs {
         display: flex;
         flex-wrap: wrap;
@@ -781,6 +808,13 @@
             <span class="threshold-pill bg-light text-primary border border-primary-subtle">Hitung AVG: <span id="legendMinSpeed">&ge; 5.0</span> km/h</span>
         </div>
         <div class="fleet-live-meta-bar" id="fleetHeaderMetaBar">
+            @if($canManageAllMcc ?? false)
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle"><i class="fas fa-layer-group me-1"></i> Semua Area MCC</span>
+                <span class="text-muted">|</span>
+            @elseif(!empty($currentMccLabel))
+                <span class="badge bg-info-subtle text-dark border border-info-subtle"><i class="fas fa-shield-alt me-1"></i> {{ $currentMccLabel }}</span>
+                <span class="text-muted">|</span>
+            @endif
             <span><i class="far fa-clock text-primary me-1"></i> Pembaruan: <strong id="headerUpdatedAt">-</strong></span>
             <span class="text-muted">|</span>
             <span>Jam Berjalan: <strong id="headerCurrentHour">-</strong></span>
@@ -905,6 +939,19 @@
     <div class="fleet-filter-bar">
         <div class="fleet-filter-controls">
             <input type="text" id="fleetSearchInput" class="form-control form-control-sm" style="min-width: 220px; width: 220px;" placeholder="Cari PC / Posisi / No HD...">
+            @if($canManageAllMcc ?? false)
+                <select id="fleetMccAreaFilter" class="form-select form-select-sm fw-semibold" style="min-width: 175px; width: auto;">
+                    <option value="">Semua Area MCC</option>
+                    @foreach($mccAreaOptions ?? [] as $areaKey => $areaLabel)
+                        <option value="{{ $areaKey }}">{{ $areaLabel }}</option>
+                    @endforeach
+                    <option value="UMUM">Data Lama (Umum)</option>
+                </select>
+            @elseif(!empty($currentMccLabel))
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-2" style="font-size: 12px;">
+                    <i class="fas fa-map-marker-alt me-1"></i> {{ $currentMccLabel }}
+                </span>
+            @endif
             <select id="fleetPosisiFilter" class="form-select form-select-sm" style="min-width: 165px; width: auto;">
                 <option value="">Semua Posisi</option>
             </select>
@@ -1140,6 +1187,15 @@
                         <div class="card-header bg-white py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
                             <div class="d-flex flex-wrap align-items-center gap-2">
                                 <input type="text" id="savedFleetSearchInput" class="form-control form-control-sm" style="min-width: 220px;" placeholder="Cari EXCA/PC, posisi, atau no unit...">
+                                @if($canManageAllMcc ?? false)
+                                    <select id="savedFleetAreaFilter" class="form-select form-select-sm fw-semibold" style="min-width: 175px; width: auto;">
+                                        <option value="">Semua Area MCC</option>
+                                        @foreach($mccAreaOptions ?? [] as $areaKey => $areaLabel)
+                                            <option value="{{ $areaKey }}">{{ $areaLabel }}</option>
+                                        @endforeach
+                                        <option value="UMUM">Data Lama (Umum)</option>
+                                    </select>
+                                @endif
                             </div>
                             <button type="button" class="btn btn-success btn-sm fw-semibold" id="btnModalGoImport">
                                 <i class="fas fa-file-excel me-1"></i> Import Excel / Salin Shift
@@ -1189,6 +1245,19 @@
                         </div>
                         <div class="card-body py-3">
                             <input type="hidden" id="fleetEditId" value="">
+                            <input type="hidden" id="fleetEditMccArea" value="">
+                            @if($canManageAllMcc ?? false)
+                                <div class="mb-2">
+                                    <label class="form-label small fw-bold mb-1">Area Pit MCC <span class="text-danger">*</span></label>
+                                    <select class="form-select form-select-sm fw-semibold" id="fleetFormMccArea" style="max-width: 280px;">
+                                        <option value="">-- Pilih Area MCC --</option>
+                                        @foreach($mccAreaOptions ?? [] as $areaKey => $areaLabel)
+                                            <option value="{{ $areaKey }}">{{ $areaLabel }}</option>
+                                        @endforeach
+                                        <option value="UMUM">Data Lama (Umum)</option>
+                                    </select>
+                                </div>
+                            @endif
                             <div class="row g-2 mb-3">
                                 <div class="col-md-4">
                                     <label class="form-label small fw-bold mb-1">EXCA / PC <span class="text-danger">*</span></label>
@@ -1295,6 +1364,24 @@
 
                 <!-- SUB-TAB 3: IMPORT EXCEL / COPY-PASTE & SALIN SHIFT -->
                 <div id="modalTabPaneImport" style="display: none;">
+                    @if($canManageAllMcc ?? false)
+                        <div class="alert alert-warning border py-2 px-3 mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                            <div class="small fw-semibold text-dark">
+                                <i class="fas fa-sitemap text-warning me-1"></i>
+                                <strong>Area MCC Tujuan:</strong> Pilih pit MCC sebelum Import atau Salin data agar data tidak tercampur.
+                            </div>
+                            <select id="modalUploadMccArea" class="form-select form-select-sm bg-white fw-semibold" style="min-width: 230px; width: auto;">
+                                <option value="">-- Pilih Area MCC Tujuan --</option>
+                                @foreach($mccAreaOptions ?? [] as $areaKey => $areaLabel)
+                                    <option value="{{ $areaKey }}">{{ $areaLabel }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    @elseif(!empty($currentMccLabel))
+                        <div class="alert alert-info border py-2 px-3 mb-3 small">
+                            <i class="fas fa-lock me-1"></i> Import &amp; salin Settingan Fleet Anda otomatis disimpan khusus ke <strong>{{ $currentMccLabel }}</strong>.
+                        </div>
+                    @endif
                     <div class="row g-3">
                         <div class="col-lg-8">
                             <div class="card border shadow-none h-100">
@@ -1368,6 +1455,18 @@
                                                 <option value="shift2">Shift 2 (19:00 - 07:00)</option>
                                             </select>
                                         </div>
+                                        @if($canManageAllMcc ?? false)
+                                            <div class="mb-2">
+                                                <label class="form-label small fw-semibold mb-1">Area Sumber</label>
+                                                <select class="form-select form-select-sm" id="copySourceMccArea">
+                                                    <option value="">Sama dengan Area Tujuan</option>
+                                                    @foreach($mccAreaOptions ?? [] as $areaKey => $areaLabel)
+                                                        <option value="{{ $areaKey }}">{{ $areaLabel }}</option>
+                                                    @endforeach
+                                                    <option value="UMUM">Data Lama (Umum)</option>
+                                                </select>
+                                            </div>
+                                        @endif
                                         <div class="small text-muted mb-2" id="copySourceInfo">Mengecek data sumber...</div>
                                     </div>
                                     <button type="button" class="btn btn-outline-dark btn-sm fw-semibold w-100" id="btnCopyFleet">
@@ -1419,6 +1518,10 @@
 $(document).ready(function() {
     let FLEET_DEVICES = @json($fleetDevices ?? []);
     const CSRF_TOKEN = $('meta[name="csrf-token"]').attr('content') || '{{ csrf_token() }}';
+    const CAN_MANAGE_ALL_MCC = @json($canManageAllMcc ?? false);
+    const USER_MCC_AREA = @json($currentMccArea ?? null);
+    const USER_MCC_LABEL = @json($currentMccLabel ?? null);
+    const MCC_AREA_LABELS = @json($mccAreaOptions ?? ['UTARA' => 'MCC Utara', 'SELATAN' => 'MCC Selatan', 'JO SELATAN' => 'MCC JO Selatan']);
 
     let activeMode = 'fleet';
     document.body.classList.add('fleet-mode-active');
@@ -1436,8 +1539,31 @@ $(document).ready(function() {
     let savedPage = 1;
     let savedPageSize = 50;
     let savedSearchQuery = '';
+    let savedAreaFilter = '';
     let selectedDbDeviceMap = new Map();
     let selectedManualCodes = [];
+
+    function getSelectedDashboardMccArea() {
+        return CAN_MANAGE_ALL_MCC ? ($('#fleetMccAreaFilter').val() || '') : (USER_MCC_AREA || '');
+    }
+
+    function getSelectedModalUploadMccArea() {
+        return CAN_MANAGE_ALL_MCC ? ($('#modalUploadMccArea').val() || '') : (USER_MCC_AREA || '');
+    }
+
+    function getAreaVisualMeta(areaCode) {
+        const key = String(areaCode || 'UMUM').toUpperCase();
+        if (key === 'UTARA') {
+            return { label: MCC_AREA_LABELS['UTARA'] || 'MCC Utara', bg: '#eff6ff', border: '#2563eb', badgeCls: 'bg-primary text-white' };
+        }
+        if (key === 'SELATAN') {
+            return { label: MCC_AREA_LABELS['SELATAN'] || 'MCC Selatan', bg: '#ecfdf5', border: '#059669', badgeCls: 'bg-success text-white' };
+        }
+        if (key === 'JO SELATAN') {
+            return { label: MCC_AREA_LABELS['JO SELATAN'] || 'MCC JO Selatan', bg: '#fffbeb', border: '#d97706', badgeCls: 'bg-warning text-dark' };
+        }
+        return { label: 'Data Lama (Umum)', bg: '#f1f5f9', border: '#64748b', badgeCls: 'bg-secondary text-white' };
+    }
 
     function renderMiniUnitPills(hdLabel) {
         const raw = String(hdLabel || '').trim();
@@ -2018,6 +2144,7 @@ $(document).ready(function() {
                     posisi: $('#fleetPosisiFilter').val(),
                     color: $('#fleetColorFilter').val(),
                     min_speed: $('#fleetMinSpeedFilter').val(),
+                    mcc_area: getSelectedDashboardMccArea(),
                     search: $('#fleetSearchInput').val()
                 }
             });
@@ -2121,8 +2248,15 @@ $(document).ready(function() {
         $tbody.empty();
 
         const rows = fleetRowsCache.slice();
+        const distinctAreas = new Set(rows.map(r => r.mcc_area || 'UMUM'));
+        const multiArea = distinctAreas.size > 1;
         if (fleetSortKey) {
             rows.sort((a, b) => {
+                if (multiArea) {
+                    const oa = Number(a.mcc_area_order ?? 99);
+                    const ob = Number(b.mcc_area_order ?? 99);
+                    if (oa !== ob) return oa - ob;
+                }
                 const va = a[fleetSortKey];
                 const vb = b[fleetSortKey];
                 const aMissing = va === null || va === undefined || Number.isNaN(Number(va));
@@ -2142,14 +2276,57 @@ $(document).ready(function() {
             return;
         }
 
+        const areaStatsMap = {};
+        rows.forEach(r => {
+            const areaKey = r.mcc_area || 'UMUM';
+            if (!areaStatsMap[areaKey]) {
+                areaStatsMap[areaKey] = { pcCount: 0, unitCount: 0, goodCount: 0, warnCount: 0, underCount: 0 };
+            }
+            const st = areaStatsMap[areaKey];
+            st.pcCount += 1;
+            st.unitCount += Number(r.total_hd || 0);
+            const sKey = r.status_shift && r.status_shift.key ? r.status_shift.key : '';
+            if (sKey === 'good') st.goodCount += 1;
+            else if (sKey === 'warn') st.warnCount += 1;
+            else if (sKey === 'under') st.underCount += 1;
+        });
+
         const totalPages = Math.max(1, Math.ceil(total / fleetPageSize));
         if (fleetPage > totalPages) fleetPage = totalPages;
         if (fleetPage < 1) fleetPage = 1;
 
         const startIdx = (fleetPage - 1) * fleetPageSize;
         const pageRows = rows.slice(startIdx, startIdx + fleetPageSize);
+        let lastRenderedArea = null;
+        const shiftHeaderLabel = String(fleetMetaCache.shift_label || getShiftLabel($('#filterShift').val()) || '-').toUpperCase();
 
         pageRows.forEach((row, idx) => {
+            const rowArea = row.mcc_area || 'UMUM';
+            if (rowArea !== lastRenderedArea) {
+                lastRenderedArea = rowArea;
+                const aMeta = getAreaVisualMeta(rowArea);
+                const aStats = areaStatsMap[rowArea] || { pcCount: 0, unitCount: 0, goodCount: 0, warnCount: 0, underCount: 0 };
+                $tbody.append(`
+                    <tr class="fleet-area-kop-row">
+                        <td colspan="10" style="background: ${aMeta.bg}; border-left: 4px solid ${aMeta.border};">
+                            <div class="fleet-area-kop-inner">
+                                <div class="fleet-area-kop-title">
+                                    <span class="badge ${aMeta.badgeCls}">${escapeHtml(aMeta.label)}</span>
+                                    <span class="text-dark">${escapeHtml(shiftHeaderLabel)}</span>
+                                </div>
+                                <div class="fleet-area-kop-stats">
+                                    ${aStats.pcCount} PC &bull; ${aStats.unitCount} Unit
+                                    <span class="mx-1 text-muted">|</span>
+                                    <span class="text-primary">Bagus: ${aStats.goodCount}</span> &bull;
+                                    <span style="color:#b45309;">Kurang: ${aStats.warnCount}</span> &bull;
+                                    <span class="text-danger">Under: ${aStats.underCount}</span>
+                                </div>
+                            </div>
+                        </td>
+                    </tr>
+                `);
+            }
+
             const unmatchedCount = Math.max((row.total_hd || 0) - (row.matched_hd || 0), 0);
             const unmatchedBadge = unmatchedCount > 0
                 ? `<span class="badge bg-warning text-dark ms-1" style="font-size:10px;">${unmatchedCount} unmatched</span>`
@@ -2221,12 +2398,15 @@ $(document).ready(function() {
             loadFleetData();
         }, 300);
     });
-    $('#fleetPosisiFilter, #fleetColorFilter, #fleetMinSpeedFilter').on('change', function() {
+    $('#fleetMccAreaFilter, #fleetPosisiFilter, #fleetColorFilter, #fleetMinSpeedFilter').on('change', function() {
         fleetPage = 1;
         loadFleetData();
     });
     $('#btnResetFleetFilters').on('click', function() {
         $('#fleetSearchInput').val('');
+        if (CAN_MANAGE_ALL_MCC) {
+            $('#fleetMccAreaFilter').val('');
+        }
         $('#fleetPosisiFilter').val('');
         $('#fleetColorFilter').val('');
         fleetSortKey = null;
@@ -2244,8 +2424,9 @@ $(document).ready(function() {
         const row = fleetRowsCache[idx];
         if (!row) return;
 
+        const areaBadgeLbl = row.mcc_area_label || getAreaVisualMeta(row.mcc_area).label;
         $('#detailModalTitle').text(`Detail Unit — ${row.pc_code}`);
-        $('#detailModalSubtitle').text(`Posisi: ${row.posisi || '-'} | Status: ${row.status} | Shift: ${fleetMetaCache.shift_label || '-'}`);
+        $('#detailModalSubtitle').text(`Area: ${areaBadgeLbl} | Posisi: ${row.posisi || '-'} | Status: ${row.status} | Shift: ${fleetMetaCache.shift_label || '-'}`);
         $('#detailAvg3h').text(row.avg_3h !== null && row.avg_3h !== undefined ? `${Number(row.avg_3h).toFixed(1)} km/h` : '-');
         $('#detailAvg5h').text(row.avg_5h !== null && row.avg_5h !== undefined ? `${Number(row.avg_5h).toFixed(1)} km/h` : '-');
         $('#detailAvgShift').text(row.avg_shift !== null && row.avg_shift !== undefined ? `${Number(row.avg_shift).toFixed(1)} km/h` : '-');
@@ -2327,6 +2508,7 @@ $(document).ready(function() {
             posisi: $('#fleetPosisiFilter').val(),
             color: $('#fleetColorFilter').val(),
             min_speed: $('#fleetMinSpeedFilter').val(),
+            mcc_area: getSelectedDashboardMccArea(),
             search: $('#fleetSearchInput').val()
         };
         $.each(payload, function(k, v) {
@@ -2490,6 +2672,10 @@ $(document).ready(function() {
 
     function resetSingleFleetForm() {
         $('#fleetEditId').val('');
+        $('#fleetEditMccArea').val('');
+        if (CAN_MANAGE_ALL_MCC) {
+            $('#fleetFormMccArea').val(getSelectedModalUploadMccArea() || '');
+        }
         $('#fleetInputPcCode').val('');
         $('#fleetInputPosisi').val('');
         $('#fleetInputStatus').val('RFU');
@@ -2580,8 +2766,12 @@ $(document).ready(function() {
 
         const q = savedSearchQuery.trim().toLowerCase();
         const filtered = fleetSettingsCache.filter(f => {
+            if (CAN_MANAGE_ALL_MCC && savedAreaFilter !== '') {
+                const fArea = String(f.mcc_area || 'UMUM').toUpperCase();
+                if (fArea !== savedAreaFilter) return false;
+            }
             if (!q) return true;
-            const hay = `${f.pc_code || ''} ${f.posisi || ''} ${f.status || ''} ${f.hd_codes_text || ''}`.toLowerCase();
+            const hay = `${f.mcc_area_label || ''} ${f.pc_code || ''} ${f.posisi || ''} ${f.status || ''} ${f.hd_codes_text || ''}`.toLowerCase();
             return hay.includes(q);
         });
 
@@ -2589,12 +2779,18 @@ $(document).ready(function() {
         if (total === 0) {
             const emptyMsg = fleetSettingsCache.length === 0
                 ? 'Belum ada Settingan Fleet pada tanggal &amp; shift ini.'
-                : 'Tidak ada Settingan Fleet yang cocok dengan pencarian Anda.';
+                : 'Tidak ada Settingan Fleet yang cocok dengan filter / pencarian Anda.';
             $tbody.append(`<tr><td colspan="6" class="text-center text-muted py-3">${emptyMsg}</td></tr>`);
             $('#savedFleetPageInfo').text('Menampilkan 0–0 dari 0 PC');
             $('#savedFleetPageControls').empty();
             return;
         }
+
+        const areaCounts = {};
+        filtered.forEach(f => {
+            const aKey = String(f.mcc_area || 'UMUM').toUpperCase();
+            areaCounts[aKey] = (areaCounts[aKey] || 0) + 1;
+        });
 
         const totalPages = Math.max(1, Math.ceil(total / savedPageSize));
         if (savedPage > totalPages) savedPage = totalPages;
@@ -2602,8 +2798,29 @@ $(document).ready(function() {
 
         const startIdx = (savedPage - 1) * savedPageSize;
         const pageItems = filtered.slice(startIdx, startIdx + savedPageSize);
+        let lastSavedArea = null;
 
         pageItems.forEach((f, idx) => {
+            const fArea = String(f.mcc_area || 'UMUM').toUpperCase();
+            if (fArea !== lastSavedArea) {
+                lastSavedArea = fArea;
+                const aMeta = getAreaVisualMeta(fArea);
+                const areaCount = areaCounts[fArea] || 0;
+                $tbody.append(`
+                    <tr class="saved-area-kop-row">
+                        <td colspan="6" style="background: ${aMeta.bg}; border-left: 4px solid ${aMeta.border};">
+                            <div class="fleet-area-kop-inner">
+                                <div class="fleet-area-kop-title">
+                                    <span class="badge ${aMeta.badgeCls}">${escapeHtml(aMeta.label)}</span>
+                                    <span class="text-dark">${escapeHtml($('#modalTargetLabel').text() || '-')}</span>
+                                </div>
+                                <div class="fleet-area-kop-stats">${areaCount} PC tersimpan</div>
+                            </div>
+                        </td>
+                    </tr>
+                `);
+            }
+
             const totalUnits = (f.units || []).length;
             const matchedUnits = (f.units || []).filter(u => u.matched).length;
             const matchBadge = matchedUnits === totalUnits
@@ -2647,6 +2864,9 @@ $(document).ready(function() {
     async function checkCopySourceAvailability() {
         const date = $('#copySourceDate').val();
         const shift = $('#copySourceShift').val() || 'shift1';
+        const sourceArea = CAN_MANAGE_ALL_MCC
+            ? ($('#copySourceMccArea').val() || $('#modalUploadMccArea').val() || '')
+            : (USER_MCC_AREA || '');
         if (!date) {
             $('#copySourceInfo').text('Pilih tanggal sumber.');
             return;
@@ -2657,12 +2877,13 @@ $(document).ready(function() {
                 url: "{{ route('frontend.speed-performance.fleet-settings.list') }}",
                 type: 'GET',
                 cache: false,
-                data: { date, shift }
+                data: { date, shift, mcc_area: sourceArea }
             });
             const cnt = (resp.data || []).length;
+            const areaTxt = sourceArea ? getAreaVisualMeta(sourceArea).label : 'semua area';
             $('#copySourceInfo').html(cnt > 0
-                ? `<span class="text-success fw-semibold"><i class="fas fa-check-circle me-1"></i>Tersedia ${cnt} PC pada sumber ini</span>`
-                : `<span class="text-muted">Belum ada data (0 PC) pada sumber ini</span>`);
+                ? `<span class="text-success fw-semibold"><i class="fas fa-check-circle me-1"></i>Tersedia ${cnt} PC (${escapeHtml(areaTxt)}) pada sumber ini</span>`
+                : `<span class="text-muted">Belum ada data (0 PC - ${escapeHtml(areaTxt)}) pada sumber ini</span>`);
         } catch (err) {
             $('#copySourceInfo').text('');
         }
@@ -2714,6 +2935,17 @@ $(document).ready(function() {
     }
 
     function openFleetSettingModal(initialTab = 'list') {
+        if (CAN_MANAGE_ALL_MCC) {
+            const dashArea = $('#fleetMccAreaFilter').val() || '';
+            if (['UTARA', 'SELATAN', 'JO SELATAN'].includes(dashArea)) {
+                $('#modalUploadMccArea').val(dashArea);
+            } else {
+                $('#modalUploadMccArea').val('');
+            }
+            $('#copySourceMccArea').val('');
+            $('#savedFleetAreaFilter').val('');
+        }
+        savedAreaFilter = '';
         resetSingleFleetForm();
         resetFleetImportForm();
         $('#savedFleetSearchInput').val('');
@@ -2739,6 +2971,11 @@ $(document).ready(function() {
         savedPage = 1;
         renderSavedFleetTable();
     });
+    $('#savedFleetAreaFilter').on('change', function() {
+        savedAreaFilter = $(this).val() || '';
+        savedPage = 1;
+        renderSavedFleetTable();
+    });
     $('#savedFleetPageSize').on('change', function() {
         savedPageSize = parseInt($(this).val(), 10) || 50;
         savedPage = 1;
@@ -2747,7 +2984,7 @@ $(document).ready(function() {
 
     $('#btnOpenFleetSetting').on('click', () => openFleetSettingModal('import'));
     $('#btnEmptyOpenSetting').on('click', () => openFleetSettingModal('import'));
-    $('#copySourceDate, #copySourceShift').on('change', checkCopySourceAvailability);
+    $('#copySourceDate, #copySourceShift, #copySourceMccArea, #modalUploadMccArea').on('change', checkCopySourceAvailability);
     $('#btnReloadSettingList').on('click', loadSavedFleetSettings);
     $('#btnResetFleetForm').on('click', resetSingleFleetForm);
     $('#btnTogglePasteArea').on('click', function() { $('#pasteMatrixWrap').slideToggle(150); });
@@ -2758,11 +2995,17 @@ $(document).ready(function() {
         const f = fleetSettingsCache.find(item => Number(item.id) === id);
         if (!f) return;
 
+        const fArea = String(f.mcc_area || 'UMUM').toUpperCase();
+        const aMeta = getAreaVisualMeta(fArea);
         $('#fleetEditId').val(f.id);
+        $('#fleetEditMccArea').val(fArea);
+        if (CAN_MANAGE_ALL_MCC) {
+            $('#fleetFormMccArea').val(fArea);
+        }
         $('#fleetInputPcCode').val(f.pc_code);
         $('#fleetInputPosisi').val(f.posisi || '');
         $('#fleetInputStatus').val(['RFU', 'BD', 'STANDBY'].includes(f.status) ? f.status : 'RFU');
-        $('#singleFormTitle').html(`<i class="fas fa-edit text-primary me-1"></i> Edit PC: ${escapeHtml(f.pc_code)}`);
+        $('#singleFormTitle').html(`<i class="fas fa-edit text-primary me-1"></i> Edit PC: ${escapeHtml(f.pc_code)} <span class="badge ${aMeta.badgeCls} ms-1">${escapeHtml(aMeta.label)}</span>`);
 
         selectedDbDeviceMap.clear();
         selectedManualCodes = [];
@@ -2806,6 +3049,15 @@ $(document).ready(function() {
             alert('EXCA / PC wajib diisi.');
             return;
         }
+        const editId = $('#fleetEditId').val() || null;
+        const formArea = CAN_MANAGE_ALL_MCC
+            ? ($('#fleetFormMccArea').val() || $('#fleetEditMccArea').val() || '')
+            : (USER_MCC_AREA || '');
+        if (CAN_MANAGE_ALL_MCC && !formArea) {
+            alert('Pilih Area Pit MCC terlebih dahulu (MCC Utara, MCC Selatan, atau MCC JO Selatan).');
+            $('#fleetFormMccArea').focus();
+            return;
+        }
         const $btn = $(this);
         $btn.prop('disabled', true);
         try {
@@ -2814,9 +3066,10 @@ $(document).ready(function() {
                 type: 'POST',
                 headers: { 'X-CSRF-TOKEN': CSRF_TOKEN },
                 data: {
-                    id: $('#fleetEditId').val() || null,
+                    id: editId,
                     fleet_date: $('#filterDate').val(),
                     shift: $('#filterShift').val(),
+                    mcc_area: formArea,
                     pc_code: pcCode,
                     posisi: $('#fleetInputPosisi').val(),
                     status: $('#fleetInputStatus').val() || 'RFU',
@@ -2863,10 +3116,18 @@ $(document).ready(function() {
         const fileEl = document.getElementById('fleetExcelFile');
         const file = fileEl && fileEl.files ? fileEl.files[0] : null;
         const rawText = ($('#fleetImportRawText').val() || '').trim();
+        const targetArea = getSelectedModalUploadMccArea();
+
+        if (!previewOnly && CAN_MANAGE_ALL_MCC && !targetArea) {
+            alert('Pilih Area MCC tujuan terlebih dahulu (MCC Utara, MCC Selatan, atau MCC JO Selatan) sebelum Import & Simpan.');
+            $('#modalUploadMccArea').focus();
+            return;
+        }
 
         const formData = new FormData();
         formData.append('fleet_date', $('#filterDate').val());
         formData.append('shift', $('#filterShift').val());
+        if (targetArea) formData.append('mcc_area', targetArea);
         if (previewOnly) formData.append('preview_only', '1');
 
         if (file) {
@@ -2950,6 +3211,15 @@ $(document).ready(function() {
     });
 
     $('#btnCopyFleet').on('click', async function() {
+        const targetArea = getSelectedModalUploadMccArea();
+        if (CAN_MANAGE_ALL_MCC && !targetArea) {
+            alert('Pilih Area MCC tujuan terlebih dahulu sebelum menyalin Settingan Fleet.');
+            $('#modalUploadMccArea').focus();
+            return;
+        }
+        const sourceArea = CAN_MANAGE_ALL_MCC
+            ? ($('#copySourceMccArea').val() || targetArea)
+            : targetArea;
         const $btn = $(this);
         $btn.prop('disabled', true);
         try {
@@ -2960,8 +3230,10 @@ $(document).ready(function() {
                 data: {
                     source_date: $('#copySourceDate').val(),
                     source_shift: $('#copySourceShift').val(),
+                    source_area: sourceArea,
                     target_date: $('#filterDate').val(),
-                    target_shift: $('#filterShift').val()
+                    target_shift: $('#filterShift').val(),
+                    mcc_area: targetArea
                 }
             });
             await loadSavedFleetSettings();

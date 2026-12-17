@@ -29,11 +29,18 @@ class UserController extends Controller
                 if ($user->role === 'admin') {
                     $class = 'bg-danger';
                     $icon = '<i class="fas fa-shield-alt me-1"></i>';
+                    $label = 'Admin';
+                } elseif ($user->role === 'mcc') {
+                    $class = 'bg-info text-dark';
+                    $icon = '<i class="fas fa-hard-hat me-1"></i>';
+                    $label = $user->mccAreaLabel() ?: 'Tim MCC';
+                    return '<span class="badge ' . $class . ' px-2 py-1">' . $icon . htmlspecialchars($label) . '</span>';
                 } else {
                     $class = 'bg-primary';
                     $icon = '<i class="fas fa-user me-1"></i>';
+                    $label = ucfirst(str_replace('_', ' ', $user->role));
                 }
-                return '<span class="badge ' . $class . ' text-white px-2 py-1">' . $icon . ucfirst(str_replace('_', ' ', $user->role)) . '</span>';
+                return '<span class="badge ' . $class . ' text-white px-2 py-1">' . $icon . htmlspecialchars($label) . '</span>';
             })
             ->addColumn('status_badge', function ($user) {
                 if ($user->status === 'active') {
@@ -79,10 +86,14 @@ class UserController extends Controller
             'name' => 'required|string|max:255',
             'username' => 'required|string|unique:users,username',
             'password' => 'required|min:6|confirmed',
-            'role' => 'required|in:admin,fleet_manager',
+            'role' => 'required|in:admin,fleet_manager,mcc',
+            'mcc_area' => 'nullable|required_if:role,mcc|in:UTARA,SELATAN,JO SELATAN',
             'status' => 'required|in:active,inactive',
         ]);
 
+        if ($validated['role'] !== 'mcc') {
+            $validated['mcc_area'] = null;
+        }
         $validated['password'] = Hash::make($validated['password']);
 
         User::create($validated);
@@ -108,10 +119,14 @@ class UserController extends Controller
             'name' => 'required|string|max:255',
             'username' => 'required|string|unique:users,username,' . $user->id,
             'password' => 'nullable|min:6|confirmed',
-            'role' => 'required|in:admin,fleet_manager',
+            'role' => 'required|in:admin,fleet_manager,mcc',
+            'mcc_area' => 'nullable|required_if:role,mcc|in:UTARA,SELATAN,JO SELATAN',
             'status' => 'required|in:active,inactive',
         ]);
 
+        if ($validated['role'] !== 'mcc') {
+            $validated['mcc_area'] = null;
+        }
         if ($validated['password']) {
             $validated['password'] = Hash::make($validated['password']);
         } else {

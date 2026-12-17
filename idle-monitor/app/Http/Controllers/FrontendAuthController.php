@@ -40,7 +40,7 @@ class FrontendAuthController extends Controller
         }
 
         // Cek role
-        if (!in_array($user->role, ['admin', 'fleet_manager'])) {
+        if (!in_array($user->role, ['admin', 'fleet_manager', 'mcc'])) {
             return back()->with('error', '403: Access Denied.');
         }
 

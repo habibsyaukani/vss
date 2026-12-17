@@ -430,14 +430,16 @@ class FleetSpeedPerformanceService
         $thresholds = $this->getThresholds();
         $rawMin = $filters['min_speed'] ?? self::DEFAULT_MIN_AVG_SPEED;
         $minSpeed = is_numeric($rawMin) ? round(max(0.0, min(100.0, (float) $rawMin)), 1) : self::DEFAULT_MIN_AVG_SPEED;
+        $mccArea = !empty($filters['mcc_area']) ? FleetSetting::normalizeMccArea((string) $filters['mcc_area']) : null;
 
         $version = (int) Cache::get(self::CACHE_VERSION_KEY, 1);
         $cacheTtl = ($windows['shift_progress'] === 'running') ? 30 : 60;
         $minKey = str_replace('.', '_', number_format($minSpeed, 1, '.', ''));
-        $cacheKey = "fleet_perf_v4_{$version}_{$windows['date']}_{$shift}_min{$minKey}";
+        $areaKey = $mccArea ? preg_replace('/[^A-Z0-9_]/', '_', $mccArea) : 'ALL';
+        $cacheKey = "fleet_perf_v5_{$version}_{$windows['date']}_{$shift}_min{$minKey}_area{$areaKey}";
 
-        $basePayload = Cache::remember($cacheKey, $cacheTtl, function () use ($windows, $thresholds, $minSpeed) {
-            return $this->buildFleetPerformance($windows, $thresholds, $minSpeed);
+        $basePayload = Cache::remember($cacheKey, $cacheTtl, function () use ($windows, $thresholds, $minSpeed, $mccArea) {
+            return $this->buildFleetPerformance($windows, $thresholds, $minSpeed, $mccArea);
         });
 
         $rows = collect($basePayload['rows']);
@@ -624,10 +626,11 @@ class FleetSpeedPerformanceService
         };
     }
 
-    public function resolveManagedShiftTarget(string $date, string $shift): array
+    public function resolveManagedShiftTarget(string $date, string $shift, ?string $mccArea = null): array
     {
         $baseDate = Carbon::parse($date)->format('Y-m-d');
         $normalizedShift = trim((string) $shift);
+        $normArea = FleetSetting::normalizeMccArea($mccArea);
 
         if (in_array($normalizedShift, ['shift1', 'shift2'], true)) {
             return ['date' => $baseDate, 'shift' => $normalizedShift];
@@ -639,28 +642,39 @@ class FleetSpeedPerformanceService
         }
 
         foreach ($candidates as $cand) {
-            if (FleetSetting::where('fleet_date', $cand['date'])->where('shift', $cand['shift'])->exists()) {
+            $q = FleetSetting::where('fleet_date', $cand['date'])->where('shift', $cand['shift']);
+            if ($normArea !== null) {
+                $q->where('mcc_area', $normArea);
+            }
+            if ($q->exists()) {
                 return $cand;
             }
         }
 
-        if (FleetSetting::where('fleet_date', $baseDate)->where('shift', $normalizedShift)->exists()) {
+        $directQ = FleetSetting::where('fleet_date', $baseDate)->where('shift', $normalizedShift);
+        if ($normArea !== null) {
+            $directQ->where('mcc_area', $normArea);
+        }
+        if ($directQ->exists()) {
             return ['date' => $baseDate, 'shift' => $normalizedShift];
         }
 
         return $candidates[0];
     }
 
-    private function resolveFleetsForWindows(array $windows): array
+    private function resolveFleetsForWindows(array $windows, ?string $mccArea = null): array
     {
         $date = $windows['date'];
         $shift = $windows['shift'];
+        $normArea = FleetSetting::normalizeMccArea($mccArea);
 
-        $fleets = FleetSetting::with('units')
+        $query = FleetSetting::with('units')
             ->where('fleet_date', $date)
-            ->where('shift', $shift)
-            ->orderBy('pc_code')
-            ->get();
+            ->where('shift', $shift);
+        if ($normArea !== null) {
+            $query->where('mcc_area', $normArea);
+        }
+        $fleets = $query->orderBy('pc_code')->get();
 
         if ($fleets->isNotEmpty()) {
             return [
@@ -674,11 +688,13 @@ class FleetSpeedPerformanceService
         $candidates = $this->getParentShiftCandidates($date, $shift);
 
         foreach ($candidates as $cand) {
-            $fallback = FleetSetting::with('units')
+            $fbQuery = FleetSetting::with('units')
                 ->where('fleet_date', $cand['date'])
-                ->where('shift', $cand['shift'])
-                ->orderBy('pc_code')
-                ->get();
+                ->where('shift', $cand['shift']);
+            if ($normArea !== null) {
+                $fbQuery->where('mcc_area', $normArea);
+            }
+            $fallback = $fbQuery->orderBy('pc_code')->get();
 
             if ($fallback->isNotEmpty()) {
                 return [
@@ -698,10 +714,12 @@ class FleetSpeedPerformanceService
         ];
     }
 
-    private function buildFleetPerformance(array $windows, array $thresholds, float $minSpeed = self::DEFAULT_MIN_AVG_SPEED): array
+    private function buildFleetPerformance(array $windows, array $thresholds, float $minSpeed = self::DEFAULT_MIN_AVG_SPEED, ?string $mccArea = null): array
     {
-        $resolvedFleets = $this->resolveFleetsForWindows($windows);
-        $fleets = $resolvedFleets['fleets'];
+        $resolvedFleets = $this->resolveFleetsForWindows($windows, $mccArea);
+        $fleets = $resolvedFleets['fleets']->sortBy(function (FleetSetting $f) {
+            return sprintf('%02d|%s', FleetSetting::mccAreaOrder($f->mcc_area), strtoupper($f->pc_code));
+        })->values();
 
         $positions = $fleets->pluck('posisi')->filter()->unique()->values()->all();
 
@@ -715,6 +733,7 @@ class FleetSpeedPerformanceService
             'w5_progress'       => $windows['w5_progress'],
             'shift_progress'    => $windows['shift_progress'],
             'min_speed'         => $minSpeed,
+            'mcc_area'          => $mccArea,
             'has_settings'      => $fleets->isNotEmpty(),
             'setting_inherited' => $resolvedFleets['inherited'],
             'setting_source'    => $resolvedFleets['inherited']
@@ -864,9 +883,14 @@ class FleetSpeedPerformanceService
             $avgShift = $aggShift['count'] > 0 ? round($aggShift['sum'] / $aggShift['count'], 1) : null;
             $maxSpeed = $aggShift['count'] > 0 ? round($aggShift['max'], 1) : null;
 
+            $rowMccArea = FleetSetting::normalizeMccArea($fleet->mcc_area) ?? 'UMUM';
+
             $resultRows[] = [
-                'id'            => $fleet->id,
-                'pc_code'       => $fleet->pc_code,
+                'id'             => $fleet->id,
+                'mcc_area'       => $rowMccArea,
+                'mcc_area_label' => FleetSetting::mccAreaLabel($rowMccArea),
+                'mcc_area_order' => FleetSetting::mccAreaOrder($rowMccArea),
+                'pc_code'        => $fleet->pc_code,
                 'posisi'        => $fleet->posisi ?: '-',
                 'status'        => $fleetStatus,
                 'notes'         => $fleet->notes,
@@ -1118,6 +1142,7 @@ class FleetSpeedPerformanceService
     {
         $date = Carbon::parse($data['fleet_date'])->format('Y-m-d');
         $shift = trim((string) ($data['shift'] ?? 'shift1'));
+        $mccArea = FleetSetting::normalizeMccArea($data['mcc_area'] ?? 'UMUM') ?: 'UMUM';
         $pcCode = strtoupper(trim((string) $data['pc_code']));
         $posisi = isset($data['posisi']) ? strtoupper(trim((string) $data['posisi'])) : null;
         $status = strtoupper(trim((string) ($data['status'] ?? 'RFU')));
@@ -1128,12 +1153,13 @@ class FleetSpeedPerformanceService
 
         $deviceIndex = $this->getDeviceIndex();
 
-        $result = DB::transaction(function () use ($data, $date, $shift, $pcCode, $posisi, $status, $hdCodes, $userId, $deviceIndex) {
+        $result = DB::transaction(function () use ($data, $date, $shift, $mccArea, $pcCode, $posisi, $status, $hdCodes, $userId, $deviceIndex) {
             if (!empty($data['id'])) {
                 $fleet = FleetSetting::findOrFail($data['id']);
                 $fleet->update([
                     'fleet_date'  => $date,
                     'shift'       => $shift,
+                    'mcc_area'    => !empty($data['mcc_area']) ? $mccArea : ($fleet->mcc_area ?: 'UMUM'),
                     'pc_code'     => $pcCode,
                     'posisi'      => $posisi,
                     'status'      => $status,
@@ -1146,6 +1172,7 @@ class FleetSpeedPerformanceService
                     [
                         'fleet_date' => $date,
                         'shift'      => $shift,
+                        'mcc_area'   => $mccArea,
                         'pc_code'    => $pcCode,
                     ],
                     [
@@ -1199,15 +1226,27 @@ class FleetSpeedPerformanceService
         return $result;
     }
 
-    public function copyFromDateShift(string $sourceDate, string $sourceShift, string $targetDate, string $targetShift, ?int $userId = null): int
-    {
+    public function copyFromDateShift(
+        string $sourceDate,
+        string $sourceShift,
+        string $targetDate,
+        string $targetShift,
+        ?int $userId = null,
+        ?string $sourceArea = null,
+        ?string $targetArea = null
+    ): int {
         $srcDate = Carbon::parse($sourceDate)->format('Y-m-d');
         $dstDate = Carbon::parse($targetDate)->format('Y-m-d');
+        $normSrcArea = FleetSetting::normalizeMccArea($sourceArea);
+        $normDstArea = FleetSetting::normalizeMccArea($targetArea);
 
-        $sources = FleetSetting::with('units')
+        $srcQuery = FleetSetting::with('units')
             ->where('fleet_date', $srcDate)
-            ->where('shift', $sourceShift)
-            ->get();
+            ->where('shift', $sourceShift);
+        if ($normSrcArea !== null) {
+            $srcQuery->where('mcc_area', $normSrcArea);
+        }
+        $sources = $srcQuery->get();
 
         if ($sources->isEmpty()) {
             return 0;
@@ -1218,6 +1257,7 @@ class FleetSpeedPerformanceService
             $this->saveFleetSetting([
                 'fleet_date'  => $dstDate,
                 'shift'       => $targetShift,
+                'mcc_area'    => $normDstArea ?? ($src->mcc_area ?: 'UMUM'),
                 'pc_code'     => $src->pc_code,
                 'posisi'      => $src->posisi,
                 'status'      => $src->status,
@@ -1388,12 +1428,13 @@ class FleetSpeedPerformanceService
         return $parsed;
     }
 
-    public function importParsedItems(string $date, string $shift, array $items, ?int $userId = null): array
+    public function importParsedItems(string $date, string $shift, array $items, ?int $userId = null, string $mccArea = 'UMUM'): array
     {
         $imported = 0;
         $skippedEmpty = 0;
         $unmatchedAll = [];
         $errors = [];
+        $normArea = FleetSetting::normalizeMccArea($mccArea) ?: 'UMUM';
 
         foreach ($items as $idx => $item) {
             $pc = strtoupper(trim((string) ($item['pc_code'] ?? '')));
@@ -1409,6 +1450,7 @@ class FleetSpeedPerformanceService
                 $res = $this->saveFleetSetting([
                     'fleet_date' => $date,
                     'shift'      => $shift,
+                    'mcc_area'   => $normArea,
                     'pc_code'    => $pc,
                     'posisi'     => $item['posisi'] ?? '',
                     'status'     => $item['status'] ?? 'RFU',

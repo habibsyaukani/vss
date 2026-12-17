@@ -22,6 +22,7 @@ class User extends Authenticatable
         'username',
         'password',
         'role',
+        'mcc_area',
         'status',
         'session_token',
         'login_at',
@@ -62,6 +63,36 @@ class User extends Authenticatable
     public function isFleetManager(): bool
     {
         return $this->role === 'fleet_manager';
+    }
+
+    /**
+     * Check if user is an MCC pit operator
+     */
+    public function isMcc(): bool
+    {
+        return $this->role === 'mcc';
+    }
+
+    /**
+     * Check if user can view/manage all MCC areas
+     */
+    public function canAccessAllMcc(): bool
+    {
+        return in_array($this->role, ['admin', 'fleet_manager'], true);
+    }
+
+    public function normalizedMccArea(): ?string
+    {
+        if (!$this->isMcc()) {
+            return null;
+        }
+        return FleetSetting::normalizeMccArea($this->mcc_area);
+    }
+
+    public function mccAreaLabel(): ?string
+    {
+        $area = $this->normalizedMccArea();
+        return $area ? FleetSetting::mccAreaLabel($area) : null;
     }
 
     /**
