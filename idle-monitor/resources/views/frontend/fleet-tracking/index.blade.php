@@ -395,9 +395,6 @@
                 <button type="button" class="btn btn-outline-secondary btn-sm fw-semibold" id="btnFtRefresh">
                     <i class="fas fa-sync-alt me-1"></i> Refresh
                 </button>
-                <a href="{{ route('frontend.speed-performance.index') }}" class="btn btn-outline-primary btn-sm fw-semibold">
-                    <i class="fas fa-sliders-h me-1"></i> Kelola Settingan Fleet
-                </a>
                 <button type="button" class="btn btn-dark btn-sm fw-semibold" id="btnOpenMinePlanModal">
                     <i class="fas fa-map me-1"></i> Update Map PDF
                 </button>
@@ -413,11 +410,8 @@
         <div class="small">
             <i class="fas fa-info-circle me-1"></i>
             <strong>Belum ada Settingan Fleet untuk tanggal &amp; shift ini.</strong>
-            Mesin latar belakang tetap mencatat ritasi per unit (<strong id="ftBackgroundRitCount">0</strong> rit SAH terdeteksi). Begitu Settingan Fleet di-upload di menu Speed Performance, seluruh ritasi langsung tampil otomatis.
+            Mesin latar belakang tetap mencatat ritasi per unit (<strong id="ftBackgroundRitCount">0</strong> rit SAH terdeteksi). Begitu Settingan Fleet di-upload di menu <strong>Speed Performance &rarr; Per PC</strong>, seluruh ritasi langsung tampil otomatis.
         </div>
-        <a href="{{ route('frontend.speed-performance.index') }}" class="btn btn-sm btn-primary fw-semibold">
-            <i class="fas fa-arrow-right me-1"></i> Upload di Speed Performance
-        </a>
     </div>
 
     <!-- 5 KPI Cards -->
@@ -839,7 +833,7 @@ $(document).ready(function() {
         try {
             let imageUrl = plan.file_url;
             if (plan.file_ext === 'pdf' && typeof pdfjsLib !== 'undefined') {
-                const loadingTask = pdfjsLib.getDocument(plan.file_url);
+                const loadingTask = pdfjsLib.getDocument({ url: plan.file_url, withCredentials: true });
                 const pdf = await loadingTask.promise;
                 const page = await pdf.getPage(1);
                 const viewport = page.getViewport({ scale: 2.2 });
@@ -866,7 +860,7 @@ $(document).ready(function() {
             }
         } catch (err) {
             console.error('Error rendering Mine Plan overlay:', err);
-            showToast('Gagal merender file peta PDF/Gambar.', 'warning');
+            showToast(`Gagal merender file peta PDF/Gambar: ${err?.message || 'error tidak diketahui'}`, 'warning');
         }
     }
 
@@ -1496,7 +1490,17 @@ $(document).ready(function() {
                 await renderMinePlanOverlay(resp.layer, true);
             }
         } catch (err) {
-            showToast(err.responseJSON?.message || 'Gagal mengunggah file peta.', 'danger');
+            let errMsg = 'Gagal mengunggah file peta.';
+            if (err.status === 413) {
+                errMsg = 'Ukuran file terlalu besar untuk web server (HTTP 413). Pastikan limit Nginx >= 40MB.';
+            } else if (err.responseJSON?.errors?.mine_plan_file?.[0]) {
+                errMsg = err.responseJSON.errors.mine_plan_file[0];
+            } else if (err.responseJSON?.message) {
+                errMsg = err.responseJSON.message;
+            } else if (err.status) {
+                errMsg = `Gagal mengunggah file peta (HTTP ${err.status}).`;
+            }
+            showToast(errMsg, 'danger');
         } finally {
             $btn.prop('disabled', false);
         }

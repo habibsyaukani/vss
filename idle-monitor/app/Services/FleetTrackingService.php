@@ -1192,7 +1192,12 @@ class FleetTrackingService
 
     public function saveMinePlanUpload(UploadedFile $file, string $mccArea = 'ALL', ?int $userId = null): MinePlanLayer
     {
+        Storage::disk('public')->makeDirectory('mine_plans');
         $storedPath = Storage::disk('public')->putFile('mine_plans', $file);
+        if (!$storedPath) {
+            throw new \RuntimeException('File gagal ditulis ke folder storage/app/public/mine_plans. Periksa izin tulis direktori.');
+        }
+
         $ext = strtolower($file->getClientOriginalExtension() ?: $file->extension() ?: 'pdf');
 
         MinePlanLayer::where('is_active', true)->update(['is_active' => false]);

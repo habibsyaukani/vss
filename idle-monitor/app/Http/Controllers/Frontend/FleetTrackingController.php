@@ -79,33 +79,50 @@ class FleetTrackingController extends Controller
     public function uploadMinePlan(Request $request)
     {
         $request->validate([
-            'mine_plan_file' => 'required|file|mimes:pdf,png,jpg,jpeg|max:25600',
+            'mine_plan_file' => 'required|file|max:40960',
         ]);
 
-        // Layer peta Mine Plan bersifat global untuk seluruh role & area MCC
-        $layer = $this->trackingService->saveMinePlanUpload(
-            $request->file('mine_plan_file'),
-            'ALL',
-            auth()->id()
-        );
+        $file = $request->file('mine_plan_file');
+        $ext = strtolower((string) $file->getClientOriginalExtension());
+        if (!in_array($ext, ['pdf', 'png', 'jpg', 'jpeg'], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Format file harus .pdf, .png, .jpg, atau .jpeg.',
+            ], 422);
+        }
 
-        return response()->json([
-            'success' => true,
-            'message' => "Peta tambang {$layer->file_name} berhasil diperbarui untuk semua area.",
-            'layer'   => [
-                'id'              => $layer->id,
-                'mcc_area'        => $layer->mcc_area,
-                'file_name'       => $layer->file_name,
-                'file_ext'        => $layer->file_ext,
-                'file_url'        => route('frontend.fleet-tracking.mine-plan.file', ['id' => $layer->id]),
-                'default_opacity' => $layer->default_opacity,
-                'bounds'          => [
-                    [$layer->bounds_sw_lat, $layer->bounds_sw_lng],
-                    [$layer->bounds_ne_lat, $layer->bounds_ne_lng],
+        try {
+            // Layer peta Mine Plan bersifat global untuk seluruh role & area MCC
+            $layer = $this->trackingService->saveMinePlanUpload(
+                $file,
+                'ALL',
+                auth()->id()
+            );
+
+            return response()->json([
+                'success' => true,
+                'message' => "Peta tambang {$layer->file_name} berhasil diperbarui untuk semua area.",
+                'layer'   => [
+                    'id'              => $layer->id,
+                    'mcc_area'        => $layer->mcc_area,
+                    'file_name'       => $layer->file_name,
+                    'file_ext'        => $layer->file_ext,
+                    'file_url'        => route('frontend.fleet-tracking.mine-plan.file', ['id' => $layer->id]),
+                    'default_opacity' => $layer->default_opacity,
+                    'bounds'          => [
+                        [$layer->bounds_sw_lat, $layer->bounds_sw_lng],
+                        [$layer->bounds_ne_lat, $layer->bounds_ne_lng],
+                    ],
+                    'updated_at'      => $layer->updated_at?->format('d M Y H:i'),
                 ],
-                'updated_at'      => $layer->updated_at?->format('d M Y H:i'),
-            ],
-        ]);
+            ]);
+        } catch (\Throwable $e) {
+            \Log::error('[FleetTracking] Gagal upload Mine Plan: ' . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal menyimpan file peta di server: ' . $e->getMessage(),
+            ], 500);
+        }
     }
 
     public function serveMinePlanFile(int $id)
