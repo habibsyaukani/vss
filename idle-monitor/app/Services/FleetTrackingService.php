@@ -1156,20 +1156,14 @@ class FleetTrackingService
 
     public function getActiveMinePlan(?string $mccArea = null): ?array
     {
-        $query = MinePlanLayer::where('is_active', true);
-        if ($mccArea !== null) {
-            $norm = FleetSetting::normalizeMccArea($mccArea);
-            $query->whereIn('mcc_area', array_values(array_unique([$norm, 'ALL'])));
-        }
-
-        $layer = $query->orderByDesc('id')->first();
+        $layer = MinePlanLayer::where('is_active', true)->orderByDesc('id')->first();
         if (!$layer || !Storage::disk('public')->exists($layer->file_path)) {
             return null;
         }
 
         return [
             'id'              => $layer->id,
-            'mcc_area'        => $layer->mcc_area,
+            'mcc_area'        => 'ALL',
             'file_name'       => $layer->file_name,
             'file_ext'        => strtolower((string) $layer->file_ext),
             'file_url'        => route('frontend.fleet-tracking.mine-plan.file', ['id' => $layer->id]),
@@ -1182,16 +1176,15 @@ class FleetTrackingService
         ];
     }
 
-    public function saveMinePlanUpload(UploadedFile $file, string $mccArea, ?int $userId): MinePlanLayer
+    public function saveMinePlanUpload(UploadedFile $file, string $mccArea = 'ALL', ?int $userId = null): MinePlanLayer
     {
-        $areaKey = FleetSetting::normalizeMccArea($mccArea) ?? 'ALL';
         $storedPath = Storage::disk('public')->putFile('mine_plans', $file);
         $ext = strtolower($file->getClientOriginalExtension() ?: $file->extension() ?: 'pdf');
 
-        MinePlanLayer::where('mcc_area', $areaKey)->where('is_active', true)->update(['is_active' => false]);
+        MinePlanLayer::where('is_active', true)->update(['is_active' => false]);
 
-        return MinePlanLayer::create([
-            'mcc_area'        => $areaKey,
+        $layer = MinePlanLayer::create([
+            'mcc_area'        => 'ALL',
             'file_name'       => $file->getClientOriginalName(),
             'file_path'       => $storedPath,
             'mime_type'       => $file->getClientMimeType(),
@@ -1204,6 +1197,10 @@ class FleetTrackingService
             'is_active'       => true,
             'uploaded_by'     => $userId,
         ]);
+
+        $this->invalidateCache();
+
+        return $layer;
     }
 
     /**

@@ -646,17 +646,9 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                @if($canManageAllMcc ?? false)
-                    <div class="mb-3">
-                        <label class="form-label small fw-bold">Area Pit Target</label>
-                        <select id="minePlanAreaInput" class="form-select form-select-sm">
-                            <option value="ALL">Semua Area Pit</option>
-                            @foreach(($mccAreaOptions ?? []) as $areaKey => $areaLabel)
-                                <option value="{{ $areaKey }}">{{ $areaLabel }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                @endif
+                <div class="alert alert-info py-2 px-3 small mb-3">
+                    <i class="fas fa-globe me-1"></i> Peta Mine Plan yang diunggah berlaku <strong>global untuk semua akun</strong> (Admin, Fleet Manager, MCC Utara, MCC Selatan, dan MCC JO Selatan), sehingga area lain tidak perlu mengunggah ulang.
+                </div>
                 <div class="mb-3">
                     <label class="form-label small fw-bold">Pilih File Peta Tambang (.pdf, .png, .jpg, .jpeg)</label>
                     <input type="file" id="minePlanFileInput" class="form-control form-control-sm" accept=".pdf,.png,.jpg,.jpeg">
@@ -1454,9 +1446,6 @@ $(document).ready(function() {
         }
         const fd = new FormData();
         fd.append('mine_plan_file', file);
-        if (CAN_MANAGE_ALL_MCC) {
-            fd.append('mcc_area', $('#minePlanAreaInput').val() || 'ALL');
-        }
         const $btn = $(this);
         $btn.prop('disabled', true);
         try {

@@ -79,26 +79,18 @@ class FleetTrackingController extends Controller
     {
         $request->validate([
             'mine_plan_file' => 'required|file|mimes:pdf,png,jpg,jpeg|max:25600',
-            'mcc_area'       => 'nullable|string|max:32',
         ]);
 
-        $user = auth()->user();
-        if ($user && $user->isMcc()) {
-            $area = $user->normalizedMccArea() ?? 'SELATAN';
-        } else {
-            $requested = FleetSetting::normalizeMccArea($request->input('mcc_area'));
-            $area = ($requested && isset(FleetSetting::MCC_AREAS[$requested])) ? $requested : 'ALL';
-        }
-
+        // Layer peta Mine Plan bersifat global untuk seluruh role & area MCC
         $layer = $this->trackingService->saveMinePlanUpload(
             $request->file('mine_plan_file'),
-            $area,
+            'ALL',
             auth()->id()
         );
 
         return response()->json([
             'success' => true,
-            'message' => "Peta tambang {$layer->file_name} berhasil diperbarui.",
+            'message' => "Peta tambang {$layer->file_name} berhasil diperbarui untuk semua area.",
             'layer'   => [
                 'id'              => $layer->id,
                 'mcc_area'        => $layer->mcc_area,
@@ -118,14 +110,6 @@ class FleetTrackingController extends Controller
     public function serveMinePlanFile(int $id)
     {
         $layer = MinePlanLayer::findOrFail($id);
-        $user = auth()->user();
-
-        if ($user && $user->isMcc()) {
-            $userArea = $user->normalizedMccArea();
-            if ($layer->mcc_area !== 'ALL' && $layer->mcc_area !== $userArea) {
-                abort(403, 'Anda tidak berhak mengakses peta tambang area MCC lain.');
-            }
-        }
 
         if (!Storage::disk('public')->exists($layer->file_path)) {
             abort(404, 'File peta tambang tidak ditemukan.');
@@ -278,3 +262,4 @@ class FleetTrackingController extends Controller
         return null;
     }
 }
+
