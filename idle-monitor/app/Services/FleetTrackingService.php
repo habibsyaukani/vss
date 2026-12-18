@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Jobs\ProcessFleetRitasiJob;
 use App\Models\Device;
 use App\Models\FleetLoadingCluster;
 use App\Models\FleetSetting;
@@ -17,6 +18,8 @@ use Illuminate\Support\Facades\Storage;
 
 class FleetTrackingService
 {
+    public const CACHE_VERSION_KEY = 'fleet_tracking_cache_version';
+
     public const MAP_BOUNDS = [
         [1.012388, 117.671560],
         [1.064203, 117.707667],
@@ -214,27 +217,40 @@ class FleetTrackingService
         return $nearest['distance_m'] <= $toleranceM ? $nearest['name'] : null;
     }
 
+    public function invalidateCache(): void
+    {
+        $nextVersion = ((int) Cache::get(self::CACHE_VERSION_KEY, 1)) + 1;
+        Cache::forever(self::CACHE_VERSION_KEY, $nextVersion);
+    }
+
     /**
-     * Trigger incremental sync cleanly on live views without blocking or double-running.
+     * Trigger sinkronisasi GPS ke ritasi secara non-blocking di queue worker.
+     * HTTP request UI tidak pernah menunggu query ke gps_tracks_raw.
      */
-    public function syncLiveIfNeeded(string $date, int $shiftNumber): void
+    public function dispatchBackgroundSyncIfNeeded(string $date, int $shiftNumber): bool
     {
         $bounds = $this->shiftBounds($date, $shiftNumber);
         $now = Carbon::now(config('app.timezone', 'Asia/Makassar'));
+        if ($now->lt($bounds['start'])) {
+            return false;
+        }
+
         $isActiveOrRecent = $now->betweenIncluded($bounds['start'], $bounds['end']->copy()->addMinutes(20));
         $hasAnyState = RitasiUnitState::where('shift_date', $bounds['date'])
             ->where('shift_number', $shiftNumber)
             ->exists();
 
         if (!$isActiveOrRecent && $hasAnyState) {
-            return;
+            return false;
         }
 
-        // Throttle live on-demand calculation to once per 45 seconds per shift
-        $throttleKey = "fleet_ritasi_live_throttle_{$bounds['date']}_{$shiftNumber}";
-        if (!$hasAnyState || Cache::add($throttleKey, 1, 45)) {
-            $this->processShiftRitasi($bounds['date'], $shiftNumber, false);
+        $throttleKey = "fleet_ritasi_dispatch_{$bounds['date']}_{$shiftNumber}";
+        if (Cache::add($throttleKey, 1, 60)) {
+            ProcessFleetRitasiJob::dispatch($bounds['date'], $shiftNumber, false);
+            return true;
         }
+
+        return !$hasAnyState;
     }
 
     /**
@@ -433,6 +449,7 @@ class FleetTrackingService
             }
 
             $this->updateRealTimeClusters($shiftDate, $shiftNumber);
+            $this->invalidateCache();
 
             return [
                 'processed_units' => $processedUnits,
@@ -601,18 +618,106 @@ class FleetTrackingService
     }
 
     /**
-     * Ambil seluruh data Dashboard Fleet Tracking terhubung ke Settingan Fleet & hak akses area MCC.
+     * Ambil seluruh data Dashboard Fleet Tracking secara instan dari tabel terindeks + cache (zero raw GPS scan).
      */
     public function getDashboardData(string $date, int $shiftNumber, array $filters = []): array
     {
         $bounds = $this->shiftBounds($date, $shiftNumber);
         $shiftDate = $bounds['date'];
-        $shiftStr = $bounds['shift'];
         $requestedArea = !empty($filters['mcc_area'])
             ? FleetSetting::normalizeMccArea((string) $filters['mcc_area'])
             : null;
 
-        $this->syncLiveIfNeeded($shiftDate, $shiftNumber);
+        $syncPending = $this->dispatchBackgroundSyncIfNeeded($shiftDate, $shiftNumber);
+
+        $version = (int) Cache::get(self::CACHE_VERSION_KEY, 1);
+        $areaKey = $requestedArea ? preg_replace('/[^A-Z0-9_]/', '_', $requestedArea) : 'ALL';
+        $cacheKey = "fleet_tracking_dash_v1_{$version}_{$shiftDate}_s{$shiftNumber}_{$areaKey}";
+
+        $base = Cache::remember($cacheKey, 20, function () use ($bounds, $requestedArea) {
+            return $this->buildBaseDashboardPayload($bounds, $requestedArea);
+        });
+
+        $search = trim(strtolower((string) ($filters['search'] ?? '')));
+        $posisiFilter = strtoupper(trim((string) ($filters['posisi'] ?? '')));
+        $statusFilter = strtoupper(trim((string) ($filters['status'] ?? '')));
+
+        if ($search === '' && $posisiFilter === '' && ($statusFilter === '' || $statusFilter === 'ALL')) {
+            $base['meta']['sync_pending'] = $syncPending;
+            return $base;
+        }
+
+        $filteredFleets = array_values(array_filter($base['computedFleets'], function ($f) use ($search, $posisiFilter, $statusFilter) {
+            if ($posisiFilter !== '' && strtoupper((string) ($f['front_name'] ?? '')) !== $posisiFilter) {
+                return false;
+            }
+            if ($statusFilter !== '' && $statusFilter !== 'ALL' && strtoupper((string) ($f['status'] ?? '')) !== $statusFilter) {
+                return false;
+            }
+            if ($search !== '') {
+                $haulerText = implode(' ', array_column($f['haulers'] ?? [], 'hd_code'));
+                $hay = strtolower(($f['exca_code'] ?? '') . ' ' . ($f['front_name'] ?? '') . ' ' . ($f['status'] ?? '') . ' ' . $haulerText);
+                if (!str_contains($hay, $search)) {
+                    return false;
+                }
+            }
+            return true;
+        }));
+
+        $excaSet = array_flip(array_column($filteredFleets, 'exca_code'));
+        $filteredVehicles = array_values(array_filter(
+            $base['movingVehicles'],
+            fn ($v) => isset($excaSet[$v['exca_code'] ?? ''])
+        ));
+
+        $kpi = [
+            'total_rit'      => 0,
+            'total_bcm'      => 0,
+            'avg_cycle_time' => 0,
+            'avg_dist_km'    => 0,
+            'total_exca'     => count($filteredFleets),
+            'rfu_exca'       => 0,
+            'bd_exca'        => 0,
+            'total_haulers'  => 0,
+            'active_haulers' => 0,
+        ];
+        $cycleWeighted = 0.0;
+        $distWeighted = 0.0;
+
+        foreach ($filteredFleets as $f) {
+            $rit = (int) ($f['total_rit'] ?? 0);
+            $kpi['total_rit'] += $rit;
+            $kpi['total_bcm'] += (int) ($f['total_bcm'] ?? 0);
+            $kpi['total_haulers'] += (int) ($f['total_haulers'] ?? 0);
+            $kpi['active_haulers'] += (int) ($f['active_haulers'] ?? 0);
+            if (strtoupper((string) ($f['status'] ?? '')) === 'BD') {
+                $kpi['bd_exca']++;
+            } else {
+                $kpi['rfu_exca']++;
+            }
+            if ($rit > 0 && $f['avg_cycle_min'] !== null) {
+                $cycleWeighted += ((float) $f['avg_cycle_min']) * $rit;
+            }
+            if ($rit > 0 && $f['avg_dist_km'] !== null) {
+                $distWeighted += ((float) $f['avg_dist_km']) * $rit;
+            }
+        }
+        $kpi['avg_cycle_time'] = $kpi['total_rit'] > 0 ? round($cycleWeighted / $kpi['total_rit'], 1) : 0;
+        $kpi['avg_dist_km'] = $kpi['total_rit'] > 0 ? round($distWeighted / $kpi['total_rit'], 2) : 0;
+
+        $base['kpi'] = $kpi;
+        $base['computedFleets'] = $filteredFleets;
+        $base['movingVehicles'] = $filteredVehicles;
+        $base['meta']['sync_pending'] = $syncPending;
+
+        return $base;
+    }
+
+    private function buildBaseDashboardPayload(array $bounds, ?string $requestedArea): array
+    {
+        $shiftDate = $bounds['date'];
+        $shiftNumber = $bounds['shift_number'];
+        $shiftStr = $bounds['shift'];
 
         $target = $this->fleetSpeedService->resolveManagedShiftTarget($shiftDate, $shiftStr, $requestedArea);
         $fleetQuery = FleetSetting::with('units')
@@ -685,11 +790,6 @@ class FleetTrackingService
             ->get()
             ->keyBy('cluster_key');
 
-        // Filter opsional UI
-        $search = trim(strtolower((string) ($filters['search'] ?? '')));
-        $posisiFilter = strtoupper(trim((string) ($filters['posisi'] ?? '')));
-        $statusFilter = strtoupper(trim((string) ($filters['status'] ?? '')));
-
         $positions = $fleets->pluck('posisi')
             ->map(fn ($p) => trim((string) $p))
             ->filter()
@@ -739,25 +839,7 @@ class FleetTrackingService
             $fleetStatus = strtoupper(trim((string) ($fleet->status ?: 'RFU')));
             $fleetPosisi = trim((string) ($fleet->posisi ?: '-'));
 
-            if ($posisiFilter !== '' && strtoupper($fleetPosisi) !== $posisiFilter) {
-                continue;
-            }
-            if ($statusFilter !== '' && $statusFilter !== 'ALL' && $fleetStatus !== $statusFilter) {
-                continue;
-            }
-
             $units = $resolvedFleetUnits[$fleet->id] ?? [];
-            if ($search !== '') {
-                $haystack = strtolower(
-                    $fleet->pc_code . ' ' . $fleetPosisi . ' ' . $fleetStatus . ' ' .
-                    implode(' ', array_column($units, 'hd_code')) . ' ' .
-                    implode(' ', array_column($units, 'device_name'))
-                );
-                if (!str_contains($haystack, $search)) {
-                    continue;
-                }
-            }
-
             $clusterKey = 'LOADING_' . $normArea . '_' . strtoupper(trim($fleet->pc_code));
             $cluster = $clusterMap->get($clusterKey);
             $refZone = $this->resolveFrontReference($fleetPosisi);
@@ -1458,3 +1540,4 @@ class FleetTrackingService
         $ctx['dumping_samples'] = 0;
     }
 }
+

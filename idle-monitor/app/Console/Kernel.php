@@ -89,6 +89,13 @@ class Kernel extends ConsoleKernel
         // 📊 DATA AGGREGATION & CLEANUP
         // ========================================
 
+        // ✅ ROLLUP: Keep current running hour buckets warm every 5 minutes (prevents slow Per PC fallback scans)
+        $schedule->command('gps:rollup --current')
+            ->everyFiveMinutes()
+            ->withoutOverlapping(4)
+            ->runInBackground()
+            ->description('Rollup current running hour GPS stats & speed buckets');
+
         // ✅ ROLLUP: Aggregate GPS tracks into hourly summary (every hour at minute 05)
         $schedule->command('gps:rollup')
             ->hourlyAt(5)

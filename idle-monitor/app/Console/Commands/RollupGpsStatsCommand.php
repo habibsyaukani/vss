@@ -6,7 +6,9 @@ use Illuminate\Console\Command;
 use App\Models\GpsTrackRaw;
 use App\Models\GpsHourlyStat;
 use App\Models\GpsHourlySpeedBucket;
+use App\Services\FleetSpeedPerformanceService;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -17,7 +19,7 @@ class RollupGpsStatsCommand extends Command
      *
      * @var string
      */
-    protected $signature = 'gps:rollup {--date= : The date to rollup (YYYY-MM-DD)} {--hour= : The specific hour (0-23)} {--days= : Backfill last N days including today}';
+    protected $signature = 'gps:rollup {--date= : The date to rollup (YYYY-MM-DD)} {--hour= : The specific hour (0-23)} {--days= : Backfill last N days including today} {--current : Aggregate current running hour immediately}';
 
     /**
      * The console command description.
@@ -46,6 +48,17 @@ class RollupGpsStatsCommand extends Command
                 }
             }
             $this->info("GPS multi-day rollup completed.");
+            return Command::SUCCESS;
+        }
+
+        if ($this->option('current')) {
+            $now = Carbon::now();
+            $dateStr = $now->format('Y-m-d');
+            $curHour = (int) $now->hour;
+            $this->info("Starting live GPS rollup for $dateStr (Hour: $curHour)");
+            $this->processHour($dateStr, $curHour);
+            app(FleetSpeedPerformanceService::class)->invalidateCache();
+            $this->info("Live GPS rollup completed.");
             return Command::SUCCESS;
         }
 
@@ -103,6 +116,7 @@ class RollupGpsStatsCommand extends Command
             ->get();
 
         if ($stats->isEmpty()) {
+            Cache::put("gps_rollup_checked_{$dateStr}_{$hour}", true, 600);
             $this->line("No data found for this hour.");
             return;
         }
@@ -173,6 +187,7 @@ class RollupGpsStatsCommand extends Command
             }
         }
 
+        Cache::put("gps_rollup_checked_{$dateStr}_{$hour}", true, 600);
         $this->info("Inserted/Updated " . count($upsertData) . " device records for hour $hour.");
     }
 }

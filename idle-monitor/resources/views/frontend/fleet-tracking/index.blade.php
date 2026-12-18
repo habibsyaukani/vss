@@ -364,6 +364,9 @@
                         <span class="badge bg-success-subtle text-success border border-success-subtle">
                             <i class="fas fa-satellite-dish me-1"></i> Live GPS Tracking Aktif
                         </span>
+                        <span class="badge bg-warning-subtle text-dark border border-warning-subtle" id="ftSyncBadge" style="display:none;">
+                            <i class="fas fa-spinner fa-spin me-1"></i> Sinkronisasi latar belakang...
+                        </span>
                         @if(!($canManageAllMcc ?? false) && !empty($currentMccLabel))
                             <span class="badge bg-primary">{{ $currentMccLabel }}</span>
                         @endif
@@ -704,6 +707,7 @@ $(document).ready(function() {
     let pageSize = 50;
     let liveEnabled = true;
     let liveTimer = null;
+    let syncFollowupTimer = null;
     let filterDebounce = null;
 
     function escapeHtml(str) {
@@ -1275,6 +1279,16 @@ $(document).ready(function() {
             renderOdMatrix();
             renderHourlyChart();
             renderDetailSection();
+
+            if (meta.sync_pending) {
+                $('#ftSyncBadge').show();
+                clearTimeout(syncFollowupTimer);
+                syncFollowupTimer = setTimeout(() => {
+                    loadDashboard();
+                }, 4000);
+            } else {
+                $('#ftSyncBadge').hide();
+            }
         } catch (err) {
             console.error('Error loading Fleet Tracking dashboard:', err);
             showToast(err.responseJSON?.message || 'Gagal memuat data Fleet Tracking.', 'danger');

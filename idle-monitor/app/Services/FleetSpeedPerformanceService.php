@@ -74,6 +74,9 @@ class FleetSpeedPerformanceService
     {
         $nextVersion = ((int) Cache::get(self::CACHE_VERSION_KEY, 1)) + 1;
         Cache::forever(self::CACHE_VERSION_KEY, $nextVersion);
+
+        $ftNextVersion = ((int) Cache::get(FleetTrackingService::CACHE_VERSION_KEY, 1)) + 1;
+        Cache::forever(FleetTrackingService::CACHE_VERSION_KEY, $ftNextVersion);
     }
 
     /**
@@ -433,7 +436,7 @@ class FleetSpeedPerformanceService
         $mccArea = !empty($filters['mcc_area']) ? FleetSetting::normalizeMccArea((string) $filters['mcc_area']) : null;
 
         $version = (int) Cache::get(self::CACHE_VERSION_KEY, 1);
-        $cacheTtl = ($windows['shift_progress'] === 'running') ? 30 : 60;
+        $cacheTtl = ($windows['shift_progress'] === 'running') ? 60 : 120;
         $minKey = str_replace('.', '_', number_format($minSpeed, 1, '.', ''));
         $areaKey = $mccArea ? preg_replace('/[^A-Z0-9_]/', '_', $mccArea) : 'ALL';
         $cacheKey = "fleet_perf_v5_{$version}_{$windows['date']}_{$shift}_min{$minKey}_area{$areaKey}";
@@ -1035,44 +1038,60 @@ class FleetSpeedPerformanceService
             $shiftSlotKeys = $this->slotKeySet($windows['slots']);
 
             if (isset($shiftSlotKeys[$currentSlotKey])) {
-                // Cek per device untuk jam berjalan saat ini (window <= 60 menit)
-                $missingDeviceIds = [];
-                foreach ($deviceIds as $did) {
-                    $sDid = (string) $did;
-                    if (!isset($indexed[$sDid][$currentSlotKey])) {
-                        $missingDeviceIds[] = $sDid;
-                    }
+                $curDate = $now->format('Y-m-d');
+                $curHour = (int) $now->hour;
+                $currentAlreadyRolledUp = Cache::get("gps_rollup_checked_{$curDate}_{$curHour}") === true;
+
+                if (!$currentAlreadyRolledUp && $useBuckets) {
+                    $currentAlreadyRolledUp = GpsHourlySpeedBucket::where('record_date', $curDate)
+                        ->where('record_hour', $curHour)
+                        ->exists();
+                } elseif (!$currentAlreadyRolledUp) {
+                    $currentAlreadyRolledUp = GpsHourlyStat::where('record_date', $curDate)
+                        ->where('record_hour', $curHour)
+                        ->exists();
                 }
 
-                if (!empty($missingDeviceIds)) {
-                    $hourStart = $now->copy()->startOfHour()->format('Y-m-d H:i:s');
-                    $hourEnd = $now->format('Y-m-d H:i:s');
-
-                    $rtQuery = GpsTrackRaw::from(DB::raw('gps_tracks_raw FORCE INDEX (gps_tracks_raw_gps_time_index)'))
-                        ->select(
-                            'device_id',
-                            DB::raw('MAX(COALESCE(speed_decimal, speed)) as max_speed'),
-                            DB::raw('SUM(COALESCE(speed_decimal, speed)) as sum_speed'),
-                            DB::raw('COUNT(*) as total_records')
-                        )
-                        ->whereIn('device_id', $missingDeviceIds)
-                        ->where('gps_time', '>=', $hourStart)
-                        ->where('gps_time', '<=', $hourEnd)
-                        ->groupBy('device_id');
-
-                    if ($minSpeed > 0) {
-                        $rtQuery->where('speed', '>=', $minSpeed);
-                    } else {
-                        $rtQuery->where('speed', '>', 0);
+                // Skip scanning 9M+ gps_tracks_raw for offline/parked units if current hour rollup already ran
+                if (!$currentAlreadyRolledUp) {
+                    $missingDeviceIds = [];
+                    foreach ($deviceIds as $did) {
+                        $sDid = (string) $did;
+                        if (!isset($indexed[$sDid][$currentSlotKey])) {
+                            $missingDeviceIds[] = $sDid;
+                        }
                     }
 
-                    foreach ($rtQuery->get() as $rt) {
-                        $devId = (string) $rt->device_id;
-                        $indexed[$devId][$currentSlotKey] = [
-                            'sum'   => (float) $rt->sum_speed,
-                            'count' => (int) $rt->total_records,
-                            'max'   => (float) $rt->max_speed,
-                        ];
+                    if (!empty($missingDeviceIds)) {
+                        $hourStart = $now->copy()->startOfHour()->format('Y-m-d H:i:s');
+                        $hourEnd = $now->format('Y-m-d H:i:s');
+
+                        $rtQuery = GpsTrackRaw::from(DB::raw('gps_tracks_raw FORCE INDEX (gps_tracks_raw_gps_time_index)'))
+                            ->select(
+                                'device_id',
+                                DB::raw('MAX(COALESCE(speed_decimal, speed)) as max_speed'),
+                                DB::raw('SUM(COALESCE(speed_decimal, speed)) as sum_speed'),
+                                DB::raw('COUNT(*) as total_records')
+                            )
+                            ->whereIn('device_id', $missingDeviceIds)
+                            ->where('gps_time', '>=', $hourStart)
+                            ->where('gps_time', '<=', $hourEnd)
+                            ->groupBy('device_id');
+
+                        if ($minSpeed > 0) {
+                            $rtQuery->where('speed', '>=', $minSpeed);
+                        } else {
+                            $rtQuery->where('speed', '>', 0);
+                        }
+
+                        foreach ($rtQuery->get() as $rt) {
+                            $devId = (string) $rt->device_id;
+                            $indexed[$devId][$currentSlotKey] = [
+                                'sum'   => (float) $rt->sum_speed,
+                                'count' => (int) $rt->total_records,
+                                'max'   => (float) $rt->max_speed,
+                            ];
+                        }
                     }
                 }
             }
