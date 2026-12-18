@@ -17,6 +17,7 @@ class FleetTrackingController extends Controller
 
     public function __construct(FleetTrackingService $trackingService)
     {
+        $this->middleware('admin');
         $this->trackingService = $trackingService;
     }
 
