@@ -22,11 +22,7 @@ class Kernel extends ConsoleKernel
         // 🔐 AUTHENTICATION
         // ========================================
         
-        // Refresh Howen API token every 25 minutes (to prevent expiration)
-        $schedule->command('howen:test-auth')
-            ->cron('*/25 * * * *')
-            ->withoutOverlapping()
-            ->description('Refresh Howen API authentication token');
+        // Howen test-auth scheduler disabled in production.
 
         // ========================================
         // 📊 DATA SYNCHRONIZATION
@@ -77,14 +73,18 @@ class Kernel extends ConsoleKernel
             ->description('Pull Tracksolid GPS track data (real-time, last 1 hour)');
 
         // ✅ PRIMARY: Pull Howen GPS tracks every 3 minutes (last 1 hour)
-        $schedule->command('vss:pull-gps-tracks', [
-            '--hours' => 1,
-            '--howen-only' => true,
-        ])
+        $schedule->command('vss:pull-gps-tracks --hours=1 --howen-only')
             ->everyThreeMinutes()
             ->withoutOverlapping(10)
             ->runInBackground()
             ->description('Pull Howen GPS track data (real-time, last 1 hour)');
+
+        // ✅ FLEET TRACKING RITASI: Real-time unit trip & cluster processor (every 3 minutes)
+        $schedule->command('ritasi:process')
+            ->everyThreeMinutes()
+            ->withoutOverlapping(5)
+            ->runInBackground()
+            ->description('Process unit-level ritasi trips and real-time fleet clusters');
 
         // 📊 DATA AGGREGATION & CLEANUP
         // ========================================
