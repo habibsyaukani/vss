@@ -494,6 +494,7 @@
                         <span class="fw-bold small text-dark"><i class="fas fa-truck-moving text-success me-1"></i> Pergerakan Unit Aktif</span>
                         <span class="badge bg-primary" id="movingVehiclesCount">0 unit</span>
                     </div>
+                    <div class="px-2 py-1 bg-light border-bottom d-flex flex-wrap gap-1 justify-content-between" id="livePhaseSummaryBar" style="font-size: 10.5px;"></div>
                     <div class="ft-live-feed-list" id="liveVehiclesFeed">
                         <div class="text-center text-muted small py-3">Memuat status unit GPS...</div>
                     </div>
@@ -749,8 +750,8 @@ $(document).ready(function() {
     function focusMapBounds(boundsArr) {
         if (!mapInstance) return;
         const b = L.latLngBounds(boundsArr || DEFAULT_REF_ZONES.map_bounds || [[1.012388, 117.671560], [1.064203, 117.707667]]);
-        const fitZoom = mapInstance.getBoundsZoom(b, true);
-        mapInstance.setView(b.getCenter(), fitZoom);
+        mapInstance.invalidateSize();
+        mapInstance.fitBounds(b, { padding: [24, 24], maxZoom: 16 });
     }
 
     function initMap() {
@@ -760,7 +761,7 @@ $(document).ready(function() {
             zoom: 14,
             minZoom: 11,
             maxZoom: 19,
-            zoomSnap: 0.25
+            zoomSnap: 0.5
         });
 
         // Pane ordering per spec
@@ -771,10 +772,19 @@ $(document).ready(function() {
         mapInstance.getPane('overlayPane').style.zIndex = 400;
         mapInstance.getPane('markerPane').style.zIndex = 600;
 
-        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        const esriSatellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            maxNativeZoom: 17,
             maxZoom: 19,
             attribution: 'Esri World Imagery'
         }).addTo(mapInstance);
+
+        const osmMap = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxNativeZoom: 19,
+            maxZoom: 19,
+            attribution: 'OpenStreetMap'
+        });
+
+        L.control.layers({ 'Satelit Esri': esriSatellite, 'Peta Jalan (OSM)': osmMap }, {}, { position: 'topright' }).addTo(mapInstance);
 
         clusterLayerGroup = L.layerGroup().addTo(mapInstance);
         routeLayerGroup = L.layerGroup().addTo(mapInstance);
@@ -794,6 +804,16 @@ $(document).ready(function() {
         });
 
         focusMapBounds(b);
+        setTimeout(() => { if (mapInstance) mapInstance.invalidateSize(); }, 300);
+
+        if (typeof ResizeObserver !== 'undefined') {
+            const mapEl = document.getElementById('fleetMap');
+            if (mapEl) {
+                new ResizeObserver(() => {
+                    if (mapInstance) mapInstance.invalidateSize();
+                }).observe(mapEl);
+            }
+        }
     }
 
     async function renderMinePlanOverlay(plan, forceReload = false) {
@@ -986,21 +1006,34 @@ $(document).ready(function() {
         const $feed = $('#liveVehiclesFeed');
         $feed.empty();
 
+        const counts = { HAULING: 0, RETURNING: 0, LOADING: 0, DUMPING: 0, IDLE: 0 };
+        vehicles.forEach(v => {
+            const p = String(v.phase || 'IDLE').toUpperCase();
+            counts[p] = (counts[p] || 0) + 1;
+        });
+        $('#livePhaseSummaryBar').html(`
+            <span class="text-success fw-bold">Hauling: ${counts.HAULING}</span>
+            <span class="text-info fw-bold">Return: ${counts.RETURNING}</span>
+            <span class="text-primary fw-bold">Load: ${counts.LOADING}</span>
+            <span style="color:#c2410c;" class="fw-bold">Dump: ${counts.DUMPING}</span>
+            <span class="text-muted fw-semibold">Idle: ${counts.IDLE}</span>
+        `);
+
         if (vehicles.length === 0) {
             $feed.html('<div class="text-center text-muted small py-3">Belum ada posisi GPS unit aktif pada shift ini.</div>');
             return;
         }
 
-        vehicles.slice(0, 60).forEach(v => {
+        vehicles.forEach(v => {
             $feed.append(`
                 <div class="ft-feed-item btn-jump-unit" data-lat="${v.lat}" data-lng="${v.lng}">
                     <div>
                         <div class="fw-bold text-dark">${escapeHtml(v.hd_code)} <span class="text-muted fw-normal">(${escapeHtml(v.exca_code)})</span></div>
-                        <div class="text-muted" style="font-size:11px;">${escapeHtml(v.front_name)} &rarr; ${escapeHtml(v.disposal_name)} &bull; ${v.rit_count} rit</div>
+                        <div class="text-muted" style="font-size:11px;">${escapeHtml(v.front_name)} &rarr; ${escapeHtml(v.disposal_name)} &bull; ${v.rit_count} rit &bull; ${escapeHtml(v.gps_time || '-')}</div>
                     </div>
                     <div class="text-end">
                         <span class="phase-badge phase-${escapeHtml(v.phase)}">${escapeHtml(v.phase)}</span>
-                        <div class="fw-semibold text-dark" style="font-size:11px;">${v.speed_kmh} km/h</div>
+                        <div class="fw-semibold ${Number(v.speed_kmh) > 0 ? 'text-success' : 'text-dark'}" style="font-size:11px;">${v.speed_kmh} km/h</div>
                     </div>
                 </div>
             `);

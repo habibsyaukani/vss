@@ -934,6 +934,7 @@ class FleetTrackingService
                         'speed_kmh'      => round((float) $unitState->last_speed_kmh, 1),
                         'direction'      => (int) $unitState->last_direction,
                         'gps_time'       => $unitState->last_gps_at ? $unitState->last_gps_at->format('H:i:s') : '-',
+                        'gps_ts'         => $unitState->last_gps_at ? $unitState->last_gps_at->timestamp : 0,
                         'rit_count'      => $uRit,
                         'vessel_bcm'     => self::resolveVesselBcm($u['hd_code']),
                     ];
@@ -1021,6 +1022,19 @@ class FleetTrackingService
                 'avg_cycle_min'  => $b['rit_count'] > 0 ? round($b['cycle_sum'] / $b['rit_count'], 1) : 0,
             ];
         })->sortByDesc('rit_count')->values()->all();
+
+        usort($movingVehicles, function (array $a, array $b) {
+            $aMoving = ($a['speed_kmh'] ?? 0) > 0 ? 1 : 0;
+            $bMoving = ($b['speed_kmh'] ?? 0) > 0 ? 1 : 0;
+            if ($aMoving !== $bMoving) {
+                return $bMoving <=> $aMoving;
+            }
+            $tsCmp = ($b['gps_ts'] ?? 0) <=> ($a['gps_ts'] ?? 0);
+            if ($tsCmp !== 0) {
+                return $tsCmp;
+            }
+            return ($b['speed_kmh'] ?? 0) <=> ($a['speed_kmh'] ?? 0);
+        });
 
         $unassignedRitCount = RitasiTrip::where('shift_date', $shiftDate)
             ->where('shift_number', $shiftNumber)
