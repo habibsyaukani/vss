@@ -76,10 +76,34 @@ class FleetTrackingController extends Controller
         return response()->json(array_merge(['success' => true], $data));
     }
 
+    public function livePositions(Request $request)
+    {
+        session()->save();
+
+        $date = $request->input('date', date('Y-m-d'));
+        $shiftNumber = $this->trackingService->normalizeShiftNumber($request->input('shift', '1'));
+        $authorizedArea = $this->resolveAuthorizedMccArea($request);
+
+        $data = $this->trackingService->getLivePositions($date, $shiftNumber, [
+            'mcc_area' => $authorizedArea,
+            'posisi'   => $request->input('posisi'),
+            'status'   => $request->input('status'),
+            'search'   => $request->input('search'),
+        ]);
+
+        return response()->json(array_merge(['success' => true], $data));
+    }
+
     public function uploadMinePlan(Request $request)
     {
         $request->validate([
-            'mine_plan_file' => 'required|file|max:40960',
+            'mine_plan_file'   => 'required|file|max:40960',
+            'rendered_preview' => 'nullable|file|max:20480',
+            'mcc_area'         => 'nullable|string|max:32',
+            'bounds_sw_lat'    => 'nullable|numeric|between:-90,90',
+            'bounds_sw_lng'    => 'nullable|numeric|between:-180,180',
+            'bounds_ne_lat'    => 'nullable|numeric|between:-90,90',
+            'bounds_ne_lng'    => 'nullable|numeric|between:-180,180',
         ]);
 
         $file = $request->file('mine_plan_file');
@@ -91,30 +115,35 @@ class FleetTrackingController extends Controller
             ], 422);
         }
 
+        $area = strtoupper(trim((string) $request->input('mcc_area', 'SELATAN')));
+        if (!in_array($area, ['SELATAN', 'UTARA'], true)) {
+            $area = 'SELATAN';
+        }
+
+        $bounds = null;
+        if ($request->filled(['bounds_sw_lat', 'bounds_sw_lng', 'bounds_ne_lat', 'bounds_ne_lng'])) {
+            $bounds = [
+                [(float) $request->input('bounds_sw_lat'), (float) $request->input('bounds_sw_lng')],
+                [(float) $request->input('bounds_ne_lat'), (float) $request->input('bounds_ne_lng')],
+            ];
+        }
+
         try {
-            // Layer peta Mine Plan bersifat global untuk seluruh role & area MCC
             $layer = $this->trackingService->saveMinePlanUpload(
                 $file,
-                'ALL',
-                auth()->id()
+                $area,
+                auth()->id(),
+                $request->file('rendered_preview'),
+                $bounds
             );
+
+            $formatted = $this->trackingService->formatMinePlanLayer($layer, $area);
+            $areaName = $area === 'UTARA' ? 'Pit Utara' : 'Pit Selatan';
 
             return response()->json([
                 'success' => true,
-                'message' => "Peta tambang {$layer->file_name} berhasil diperbarui untuk semua area.",
-                'layer'   => [
-                    'id'              => $layer->id,
-                    'mcc_area'        => $layer->mcc_area,
-                    'file_name'       => $layer->file_name,
-                    'file_ext'        => $layer->file_ext,
-                    'file_url'        => route('frontend.fleet-tracking.mine-plan.file', ['id' => $layer->id]),
-                    'default_opacity' => $layer->default_opacity,
-                    'bounds'          => [
-                        [$layer->bounds_sw_lat, $layer->bounds_sw_lng],
-                        [$layer->bounds_ne_lat, $layer->bounds_ne_lng],
-                    ],
-                    'updated_at'      => $layer->updated_at?->format('d M Y H:i'),
-                ],
+                'message' => "Peta {$areaName} ({$layer->file_name}) berhasil diperbarui.",
+                'layer'   => $formatted,
             ]);
         } catch (\Throwable $e) {
             \Log::error('[FleetTracking] Gagal upload Mine Plan: ' . $e->getMessage());
@@ -125,26 +154,35 @@ class FleetTrackingController extends Controller
         }
     }
 
-    public function serveMinePlanFile(int $id)
+    public function serveMinePlanFile(Request $request, int $id)
     {
         $layer = MinePlanLayer::findOrFail($id);
+        $useRendered = ($request->query('type') === 'rendered')
+            && !empty($layer->rendered_path)
+            && Storage::disk('public')->exists($layer->rendered_path);
 
-        if (!Storage::disk('public')->exists($layer->file_path)) {
+        $targetPath = $useRendered ? $layer->rendered_path : $layer->file_path;
+        if (!Storage::disk('public')->exists($targetPath)) {
             abort(404, 'File peta tambang tidak ditemukan.');
         }
 
-        $fullPath = Storage::disk('public')->path($layer->file_path);
-        $mime = $layer->mime_type ?: match (strtolower((string) $layer->file_ext)) {
-            'pdf'         => 'application/pdf',
-            'png'         => 'image/png',
-            'jpg', 'jpeg' => 'image/jpeg',
-            default       => 'application/octet-stream',
-        };
+        $fullPath = Storage::disk('public')->path($targetPath);
+        if ($useRendered) {
+            $rExt = strtolower(pathinfo($targetPath, PATHINFO_EXTENSION));
+            $mime = $rExt === 'webp' ? 'image/webp' : 'image/png';
+        } else {
+            $mime = $layer->mime_type ?: match (strtolower((string) $layer->file_ext)) {
+                'pdf'         => 'application/pdf',
+                'png'         => 'image/png',
+                'jpg', 'jpeg' => 'image/jpeg',
+                default       => 'application/octet-stream',
+            };
+        }
 
         return response()->file($fullPath, [
             'Content-Type'        => $mime,
-            'Content-Disposition' => 'inline; filename="' . basename($layer->file_name) . '"',
-            'Cache-Control'       => 'private, max-age=300',
+            'Content-Disposition' => 'inline; filename="' . basename($targetPath) . '"',
+            'Cache-Control'       => 'private, max-age=3600',
         ]);
     }
 

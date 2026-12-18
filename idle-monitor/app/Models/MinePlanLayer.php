@@ -15,6 +15,7 @@ class MinePlanLayer extends Model
         'mcc_area',
         'file_name',
         'file_path',
+        'rendered_path',
         'mime_type',
         'file_ext',
         'bounds_sw_lat',
@@ -35,3 +36,4 @@ class MinePlanLayer extends Model
         'is_active'       => 'boolean',
     ];
 }
+

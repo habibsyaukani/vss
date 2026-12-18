@@ -25,6 +25,11 @@ class FleetTrackingService
         [1.064203, 117.707667],
     ];
 
+    public const UTARA_MAP_BOUNDS = [
+        [1.064500, 117.671560],
+        [1.116000, 117.715000],
+    ];
+
     public const MAP_CENTER = [1.038295, 117.689613];
 
     public const DISPOSAL_ZONES = [
@@ -1062,13 +1067,16 @@ class FleetTrackingService
             'hourlyStats'    => array_values($hourlyBuckets),
             'movingVehicles' => $movingVehicles,
             'referenceZones' => [
-                'map_bounds'     => self::MAP_BOUNDS,
-                'map_center'     => self::MAP_CENTER,
-                'disposal_zones' => self::DISPOSAL_ZONES,
-                'front_zones'    => self::FRONT_ZONES,
+                'map_bounds'       => self::MAP_BOUNDS,
+                'utara_map_bounds' => self::UTARA_MAP_BOUNDS,
+                'map_center'       => self::MAP_CENTER,
+                'disposal_zones'   => self::DISPOSAL_ZONES,
+                'front_zones'      => self::FRONT_ZONES,
             ],
-            'activeMinePlan' => $this->getActiveMinePlan($requestedArea),
-            'positions'      => $positions,
+            'minePlans'       => $this->getActiveMinePlans(),
+            'suggestedBounds' => $this->getSuggestedAreaBounds($shiftDate, $shiftNumber),
+            'activeMinePlan'  => $this->getActiveMinePlan($requestedArea),
+            'positions'       => $positions,
             'meta'           => [
                 'date'                 => $shiftDate,
                 'shift_number'         => $shiftNumber,
@@ -1168,19 +1176,223 @@ class FleetTrackingService
         ];
     }
 
+    public function getLivePositions(string $date, int $shiftNumber, array $filters = []): array
+    {
+        $dash = $this->getDashboardData($date, $shiftNumber, $filters);
+        $vehicles = $dash['movingVehicles'] ?? [];
+        if (empty($vehicles)) {
+            return ['vehicles' => [], 'updated_at_wita' => $dash['meta']['updated_at_wita'] ?? '-'];
+        }
+
+        $bounds = $this->shiftBounds($date, $shiftNumber);
+        $deviceIds = array_values(array_unique(array_filter(array_column($vehicles, 'device_id'))));
+        $cacheKey = 'ft_live_trails_' . md5(json_encode([$bounds['date'], $shiftNumber, $deviceIds]));
+
+        $trailsByDevice = Cache::remember($cacheKey, 12, function () use ($deviceIds, $bounds) {
+            if (empty($deviceIds)) {
+                return [];
+            }
+
+            $devices = Device::whereIn('device_id', $deviceIds)->get(['device_id', 'imei']);
+            $lookupToCanonical = [];
+            foreach ($devices as $dev) {
+                $cid = (string) $dev->device_id;
+                $lookupToCanonical[$cid] = $cid;
+                $trimmed = ltrim($cid, '0');
+                if ($trimmed !== '') {
+                    $lookupToCanonical[$trimmed] = $cid;
+                }
+                if (!empty($dev->imei)) {
+                    $lookupToCanonical[trim((string) $dev->imei)] = $cid;
+                }
+            }
+
+            $maxTime = RitasiUnitState::where('shift_date', $bounds['date'])
+                ->where('shift_number', $bounds['shift_number'])
+                ->whereIn('device_id', $deviceIds)
+                ->max('last_gps_at');
+
+            if (!$maxTime) {
+                return [];
+            }
+
+            $endCarbon = Carbon::parse($maxTime, config('app.timezone', 'Asia/Makassar'));
+            $startCarbon = $endCarbon->copy()->subMinutes(8);
+            if ($startCarbon->lt($bounds['start'])) {
+                $startCarbon = $bounds['start']->copy();
+            }
+
+            $rows = DB::table('gps_tracks_raw')
+                ->select(['device_id', 'latitude', 'longitude', 'speed', 'speed_decimal', 'direction', 'gps_time'])
+                ->whereIn('device_id', array_keys($lookupToCanonical))
+                ->where('gps_time', '>=', $startCarbon->format('Y-m-d H:i:s'))
+                ->where('gps_time', '<=', $endCarbon->format('Y-m-d H:i:s'))
+                ->whereNotNull('latitude')
+                ->whereNotNull('longitude')
+                ->orderBy('gps_time', 'asc')
+                ->get();
+
+            $trails = [];
+            foreach ($rows as $row) {
+                $lat = (float) $row->latitude;
+                $lng = (float) $row->longitude;
+                if (abs($lat) < 0.05 || abs($lng) < 50.0) {
+                    continue;
+                }
+                $cid = $lookupToCanonical[(string) $row->device_id] ?? (string) $row->device_id;
+                $trails[$cid][] = [
+                    'lat'       => $lat,
+                    'lng'       => $lng,
+                    'speed'     => round((float) ($row->speed_decimal ?? $row->speed ?? 0), 1),
+                    'direction' => (int) ($row->direction ?? 0),
+                    'time'      => substr((string) $row->gps_time, 11, 8),
+                ];
+            }
+
+            foreach ($trails as $cid => $pts) {
+                if (count($pts) > 15) {
+                    $trails[$cid] = array_slice($pts, -15);
+                }
+            }
+
+            return $trails;
+        });
+
+        foreach ($vehicles as &$v) {
+            $cid = $v['device_id'] ?? null;
+            $v['trail'] = ($cid && isset($trailsByDevice[$cid])) ? $trailsByDevice[$cid] : [];
+        }
+        unset($v);
+
+        return [
+            'vehicles'        => $vehicles,
+            'updated_at_wita' => Carbon::now(config('app.timezone', 'Asia/Makassar'))->format('d M Y H:i:s') . ' WITA',
+        ];
+    }
+
+    public function getSuggestedAreaBounds(string $date, int $shiftNumber): array
+    {
+        $suggested = [
+            'SELATAN' => self::MAP_BOUNDS,
+            'UTARA'   => self::UTARA_MAP_BOUNDS,
+        ];
+
+        $shiftStr = $this->shiftString($shiftNumber);
+        $target = $this->fleetSpeedService->resolveManagedShiftTarget($date, $shiftStr, null);
+        $fleets = FleetSetting::with('units')
+            ->where('fleet_date', $target['date'])
+            ->where('shift', $target['shift'])
+            ->whereIn('mcc_area', ['UTARA', 'SELATAN'])
+            ->get();
+
+        if ($fleets->isEmpty()) {
+            return $suggested;
+        }
+
+        $deviceIndex = $this->fleetSpeedService->getDeviceIndex();
+        $areaDeviceIds = ['UTARA' => [], 'SELATAN' => []];
+        foreach ($fleets as $fleet) {
+            $area = FleetSetting::normalizeMccArea($fleet->mcc_area);
+            if (!in_array($area, ['UTARA', 'SELATAN'], true)) {
+                continue;
+            }
+            foreach ($fleet->units as $unit) {
+                $matched = !empty($unit->device_id)
+                    ? ($deviceIndex['by_id'][(string) $unit->device_id] ?? null)
+                    : $this->fleetSpeedService->matchDevice($unit->hd_code, $deviceIndex);
+                if ($matched) {
+                    $areaDeviceIds[$area][] = (string) $matched['device_id'];
+                }
+            }
+        }
+
+        foreach (['UTARA', 'SELATAN'] as $area) {
+            if (empty($areaDeviceIds[$area])) {
+                continue;
+            }
+            $states = RitasiUnitState::where('shift_date', $date)
+                ->where('shift_number', $shiftNumber)
+                ->whereIn('device_id', array_unique($areaDeviceIds[$area]))
+                ->whereNotNull('last_lat')
+                ->whereNotNull('last_lng')
+                ->get(['last_lat', 'last_lng']);
+
+            $lats = [];
+            $lngs = [];
+            foreach ($states as $st) {
+                $lat = (float) $st->last_lat;
+                $lng = (float) $st->last_lng;
+                if (abs($lat) >= 0.05 && abs($lng) >= 50.0) {
+                    $lats[] = $lat;
+                    $lngs[] = $lng;
+                }
+            }
+
+            if (count($lats) >= 2) {
+                $pad = 0.012;
+                $suggested[$area] = [
+                    [round(min($lats) - $pad, 6), round(min($lngs) - $pad, 6)],
+                    [round(max($lats) + $pad, 6), round(max($lngs) + $pad, 6)],
+                ];
+            }
+        }
+
+        return $suggested;
+    }
+
+    public function getActiveMinePlans(): array
+    {
+        $selatan = $this->formatMinePlanLayer(
+            MinePlanLayer::where('is_active', true)
+                ->whereIn('mcc_area', ['SELATAN', 'ALL'])
+                ->orderByRaw("FIELD(mcc_area, 'SELATAN', 'ALL')")
+                ->orderByDesc('id')
+                ->first(),
+            'SELATAN'
+        );
+
+        $utara = $this->formatMinePlanLayer(
+            MinePlanLayer::where('is_active', true)
+                ->where('mcc_area', 'UTARA')
+                ->orderByDesc('id')
+                ->first(),
+            'UTARA'
+        );
+
+        return [
+            'SELATAN' => $selatan,
+            'UTARA'   => $utara,
+        ];
+    }
+
     public function getActiveMinePlan(?string $mccArea = null): ?array
     {
-        $layer = MinePlanLayer::where('is_active', true)->orderByDesc('id')->first();
+        $plans = $this->getActiveMinePlans();
+        if ($mccArea && strtoupper($mccArea) === 'UTARA') {
+            return $plans['UTARA'] ?? $plans['SELATAN'];
+        }
+        return $plans['SELATAN'] ?? $plans['UTARA'];
+    }
+
+    public function formatMinePlanLayer(?MinePlanLayer $layer, string $fallbackArea = 'SELATAN'): ?array
+    {
         if (!$layer || !Storage::disk('public')->exists($layer->file_path)) {
             return null;
         }
 
+        $hasRendered = !empty($layer->rendered_path) && Storage::disk('public')->exists($layer->rendered_path);
+        $area = in_array(strtoupper((string) $layer->mcc_area), ['UTARA', 'SELATAN'], true)
+            ? strtoupper((string) $layer->mcc_area)
+            : $fallbackArea;
+
         return [
             'id'              => $layer->id,
-            'mcc_area'        => 'ALL',
+            'mcc_area'        => $area,
             'file_name'       => $layer->file_name,
             'file_ext'        => strtolower((string) $layer->file_ext),
             'file_url'        => route('frontend.fleet-tracking.mine-plan.file', ['id' => $layer->id]),
+            'rendered_url'    => $hasRendered ? route('frontend.fleet-tracking.mine-plan.file', ['id' => $layer->id, 'type' => 'rendered']) : null,
+            'has_rendered'    => $hasRendered,
             'default_opacity' => (float) ($layer->default_opacity ?: 0.90),
             'bounds'          => [
                 [(float) $layer->bounds_sw_lat, (float) $layer->bounds_sw_lng],
@@ -1190,28 +1402,45 @@ class FleetTrackingService
         ];
     }
 
-    public function saveMinePlanUpload(UploadedFile $file, string $mccArea = 'ALL', ?int $userId = null): MinePlanLayer
-    {
+    public function saveMinePlanUpload(
+        UploadedFile $file,
+        string $mccArea = 'SELATAN',
+        ?int $userId = null,
+        ?UploadedFile $renderedFile = null,
+        ?array $bounds = null
+    ): MinePlanLayer {
         Storage::disk('public')->makeDirectory('mine_plans');
         $storedPath = Storage::disk('public')->putFile('mine_plans', $file);
         if (!$storedPath) {
             throw new \RuntimeException('File gagal ditulis ke folder storage/app/public/mine_plans. Periksa izin tulis direktori.');
         }
 
+        $renderedPath = null;
+        if ($renderedFile) {
+            Storage::disk('public')->makeDirectory('mine_plans/rendered');
+            $renderedPath = Storage::disk('public')->putFile('mine_plans/rendered', $renderedFile) ?: null;
+        }
+
+        $normArea = strtoupper(trim($mccArea)) === 'UTARA' ? 'UTARA' : 'SELATAN';
         $ext = strtolower($file->getClientOriginalExtension() ?: $file->extension() ?: 'pdf');
 
-        MinePlanLayer::where('is_active', true)->update(['is_active' => false]);
+        $deactivateAreas = $normArea === 'SELATAN' ? ['SELATAN', 'ALL'] : ['UTARA'];
+        MinePlanLayer::where('is_active', true)->whereIn('mcc_area', $deactivateAreas)->update(['is_active' => false]);
+
+        $defaultBounds = $normArea === 'UTARA' ? self::UTARA_MAP_BOUNDS : self::MAP_BOUNDS;
+        $useBounds = (is_array($bounds) && count($bounds) === 2) ? $bounds : $defaultBounds;
 
         $layer = MinePlanLayer::create([
-            'mcc_area'        => 'ALL',
+            'mcc_area'        => $normArea,
             'file_name'       => $file->getClientOriginalName(),
             'file_path'       => $storedPath,
+            'rendered_path'   => $renderedPath,
             'mime_type'       => $file->getClientMimeType(),
             'file_ext'        => $ext,
-            'bounds_sw_lat'   => self::MAP_BOUNDS[0][0],
-            'bounds_sw_lng'   => self::MAP_BOUNDS[0][1],
-            'bounds_ne_lat'   => self::MAP_BOUNDS[1][0],
-            'bounds_ne_lng'   => self::MAP_BOUNDS[1][1],
+            'bounds_sw_lat'   => (float) $useBounds[0][0],
+            'bounds_sw_lng'   => (float) $useBounds[0][1],
+            'bounds_ne_lat'   => (float) $useBounds[1][0],
+            'bounds_ne_lng'   => (float) $useBounds[1][1],
             'default_opacity' => 0.90,
             'is_active'       => true,
             'uploaded_by'     => $userId,

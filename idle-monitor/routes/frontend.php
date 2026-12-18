@@ -46,6 +46,7 @@ Route::middleware(['auth', 'fleet_manager', 'single_session'])->prefix('')->name
     Route::middleware('admin')->group(function () {
         Route::get('/fleet-tracking', [App\Http\Controllers\Frontend\FleetTrackingController::class, 'index'])->name('fleet-tracking.index');
         Route::get('/fleet-tracking/dashboard', [App\Http\Controllers\Frontend\FleetTrackingController::class, 'dashboard'])->name('fleet-tracking.dashboard');
+        Route::get('/fleet-tracking/live-positions', [App\Http\Controllers\Frontend\FleetTrackingController::class, 'livePositions'])->name('fleet-tracking.live-positions');
         Route::post('/fleet-tracking/upload-mine-plan', [App\Http\Controllers\Frontend\FleetTrackingController::class, 'uploadMinePlan'])->name('fleet-tracking.mine-plan.upload');
         Route::get('/fleet-tracking/mine-plan/{id}', [App\Http\Controllers\Frontend\FleetTrackingController::class, 'serveMinePlanFile'])->name('fleet-tracking.mine-plan.file');
         Route::get('/fleet-tracking/trips/{exca}', [App\Http\Controllers\Frontend\FleetTrackingController::class, 'trips'])->name('fleet-tracking.trips');

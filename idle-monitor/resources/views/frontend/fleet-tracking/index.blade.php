@@ -265,16 +265,39 @@
         white-space: nowrap;
         box-shadow: 0 2px 6px rgba(0,0,0,0.45);
     }
-    .leaflet-unit-dot {
-        border-radius: 999px;
-        border: 2px solid #ffffff;
-        box-shadow: 0 1px 4px rgba(0,0,0,0.55);
+    .leaflet-unit-wrap {
+        position: relative;
+        width: 34px;
+        height: 34px;
         display: flex;
         align-items: center;
         justify-content: center;
+    }
+    .leaflet-unit-arrow {
+        width: 26px;
+        height: 26px;
+        border-radius: 999px;
+        border: 2px solid #ffffff;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.55);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: transform 0.25s linear;
+    }
+    .leaflet-unit-label {
+        position: absolute;
+        top: -13px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(15, 23, 42, 0.92);
         color: #ffffff;
         font-size: 9px;
         font-weight: 800;
+        padding: 0 4px;
+        border-radius: 3px;
+        white-space: nowrap;
+        pointer-events: none;
+        border: 1px solid rgba(255,255,255,0.28);
     }
 
     .ft-sidebar-box {
@@ -398,9 +421,6 @@
                 <button type="button" class="btn btn-dark btn-sm fw-semibold" id="btnOpenMinePlanModal">
                     <i class="fas fa-map me-1"></i> Update Map PDF
                 </button>
-                <button type="button" class="btn btn-success btn-sm fw-semibold" id="btnExportRitasi">
-                    <i class="fas fa-file-excel me-1"></i> Export Excel
-                </button>
             </div>
         </div>
     </div>
@@ -450,7 +470,8 @@
                 <div class="ft-panel-header">
                     <div class="d-flex flex-wrap align-items-center gap-2">
                         <span class="fw-bold small text-dark"><i class="fas fa-layer-group text-primary me-1"></i> Peta Tambang &amp; Live Tracking</span>
-                        <span class="badge bg-light text-dark border" id="activeMinePlanBadge">Belum ada PDF Mine Plan</span>
+                        <span class="badge bg-light text-dark border" id="minePlanSelatanBadge">Selatan: -</span>
+                        <span class="badge bg-light text-dark border" id="minePlanUtaraBadge">Utara: -</span>
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-2">
                         <div class="form-check form-switch mb-0 small">
@@ -464,9 +485,14 @@
                         <button type="button" class="btn btn-outline-success btn-sm py-0 px-2 fw-semibold" id="btnToggleLive" data-live="1">
                             <i class="fas fa-play-circle me-1"></i> Live: Aktif
                         </button>
-                        <button type="button" class="btn btn-warning btn-sm py-0 px-2 fw-semibold text-dark" id="btnFocusPdfBounds">
-                            &#127919; Fokus Area PDF
-                        </button>
+                        <div class="btn-group btn-group-sm" role="group">
+                            <button type="button" class="btn btn-warning py-0 px-2 fw-semibold text-dark" id="btnFocusSelatan" title="Fokus ke Area Pit Selatan">
+                                &#127919; Selatan
+                            </button>
+                            <button type="button" class="btn btn-outline-warning py-0 px-2 fw-semibold text-dark" id="btnFocusUtara" title="Fokus ke Area Pit Utara">
+                                &#127919; Utara
+                            </button>
+                        </div>
                     </div>
                 </div>
                 <div class="ft-map-wrap">
@@ -632,25 +658,77 @@
     </div>
 </div>
 
-<!-- Modal 2: Update Map PDF / Gambar Mine Plan -->
+<!-- Modal 2: Update Map PDF / Gambar Mine Plan (Pit Selatan & Pit Utara) -->
 <div class="modal fade" id="minePlanModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog">
+    <div class="modal-dialog modal-lg">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title fw-bold"><i class="fas fa-map text-primary me-1"></i> Update Map PDF / Mine Plan</h5>
+                <h5 class="modal-title fw-bold"><i class="fas fa-map text-primary me-1"></i> Update Map PDF / Mine Plan (Selatan &amp; Utara)</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
                 <div class="alert alert-info py-2 px-3 small mb-3">
-                    <i class="fas fa-globe me-1"></i> Peta Mine Plan yang diunggah berlaku <strong>global untuk semua akun</strong> (Admin, Fleet Manager, MCC Utara, MCC Selatan, dan MCC JO Selatan), sehingga area lain tidak perlu mengunggah ulang.
+                    <i class="fas fa-bolt me-1"></i> File PDF otomatis dikonversi ringan sekali saat upload agar semua user langsung menampilkan layer peta secara instan tanpa loading lama.
                 </div>
-                <div class="mb-3">
-                    <label class="form-label small fw-bold">Pilih File Peta Tambang (.pdf, .png, .jpg, .jpeg)</label>
-                    <input type="file" id="minePlanFileInput" class="form-control form-control-sm" accept=".pdf,.png,.jpg,.jpeg">
-                    <div class="form-text">Peta PDF halaman 1 akan dirender resolusi tinggi di atas citra satelit sesuai batas Pit Selatan (WGS 84 UTM 50N).</div>
+
+                <div class="row g-2 mb-3">
+                    <div class="col-md-6">
+                        <div class="border rounded p-2 bg-light small">
+                            <div class="fw-bold text-success mb-1"><i class="fas fa-layer-group me-1"></i> Layer Pit Selatan Aktif</div>
+                            <div class="text-muted" id="modalPlanSelatanStatus">Belum diunggah</div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="border rounded p-2 bg-light small">
+                            <div class="fw-bold text-primary mb-1"><i class="fas fa-layer-group me-1"></i> Layer Pit Utara Aktif</div>
+                            <div class="text-muted" id="modalPlanUtaraStatus">Belum diunggah</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row g-3 mb-3">
+                    <div class="col-md-5">
+                        <label class="form-label small fw-bold">1. Pilih Area Peta</label>
+                        <select id="minePlanAreaInput" class="form-select form-select-sm fw-semibold">
+                            <option value="SELATAN">Pit Selatan (SELATAN &amp; JO SELATAN)</option>
+                            <option value="UTARA">Pit Utara (UTARA)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-7">
+                        <label class="form-label small fw-bold">2. Pilih File Peta (.pdf, .png, .jpg, .jpeg)</label>
+                        <input type="file" id="minePlanFileInput" class="form-control form-control-sm" accept=".pdf,.png,.jpg,.jpeg">
+                    </div>
+                </div>
+
+                <div class="border rounded p-2 bg-light">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="small fw-bold text-dark">Batas Koordinat Overlay (Lat / Lng WGS84)</span>
+                        <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" id="btnAutoFillAreaBounds">
+                            <i class="fas fa-crosshairs me-1"></i> Auto-Isi dari GPS Pit
+                        </button>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-md-3">
+                            <label class="form-label small text-muted mb-0">SW Lat (Selatan)</label>
+                            <input type="number" step="0.000001" id="boundsSwLat" class="form-control form-control-sm">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small text-muted mb-0">SW Lng (Barat)</label>
+                            <input type="number" step="0.000001" id="boundsSwLng" class="form-control form-control-sm">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small text-muted mb-0">NE Lat (Utara)</label>
+                            <input type="number" step="0.000001" id="boundsNeLat" class="form-control form-control-sm">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small text-muted mb-0">NE Lng (Timur)</label>
+                            <input type="number" step="0.000001" id="boundsNeLng" class="form-control form-control-sm">
+                        </div>
+                    </div>
                 </div>
             </div>
             <div class="modal-footer">
+                <span class="small text-muted me-auto" id="minePlanUploadProgress"></span>
                 <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Batal</button>
                 <button type="button" class="btn btn-primary btn-sm fw-semibold" id="btnUploadMinePlan">
                     <i class="fas fa-upload me-1"></i> Upload &amp; Terapkan Peta
@@ -678,24 +756,34 @@ $(document).ready(function() {
         pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
     }
 
+    const UTARA_DEFAULT_BOUNDS = [[1.064500, 117.671560], [1.116000, 117.715000]];
+    const SELATAN_DEFAULT_BOUNDS = DEFAULT_REF_ZONES.map_bounds || [[1.012388, 117.671560], [1.064203, 117.707667]];
+
     let mapInstance = null;
-    let pdfOverlayLayer = null;
-    let boundsRectLayer = null;
+    let pdfOverlayLayers = { SELATAN: null, UTARA: null };
+    let boundsRectLayers = { SELATAN: null, UTARA: null };
+    let loadedPlanIds = { SELATAN: null, UTARA: null };
+    let activeBoundsFocus = { SELATAN: SELATAN_DEFAULT_BOUNDS, UTARA: UTARA_DEFAULT_BOUNDS };
+
     let clusterLayerGroup = null;
     let routeLayerGroup = null;
+    let trailLayerGroup = null;
     let vehicleLayerGroup = null;
+    let vehicleAnimMap = new Map();
+    let animFrameId = null;
     let hourlyChartInstance = null;
 
     let dashboardCache = null;
-    let loadedMinePlanId = null;
     let focusedExcaCode = null;
     let currentViewMode = 'table';
     let currentPage = 1;
     let pageSize = 50;
     let liveEnabled = true;
     let liveTimer = null;
+    let livePosTimer = null;
     let syncFollowupTimer = null;
     let filterDebounce = null;
+    let initialFocusApplied = false;
 
     function escapeHtml(str) {
         return String(str ?? '')
@@ -782,10 +870,10 @@ $(document).ready(function() {
 
         clusterLayerGroup = L.layerGroup().addTo(mapInstance);
         routeLayerGroup = L.layerGroup().addTo(mapInstance);
+        trailLayerGroup = L.layerGroup().addTo(mapInstance);
         vehicleLayerGroup = L.layerGroup().addTo(mapInstance);
 
-        const b = DEFAULT_REF_ZONES.map_bounds || [[1.012388, 117.671560], [1.064203, 117.707667]];
-        boundsRectLayer = L.rectangle(b, {
+        boundsRectLayers.SELATAN = L.rectangle(SELATAN_DEFAULT_BOUNDS, {
             color: '#f59e0b',
             weight: 2,
             dashArray: '6, 6',
@@ -793,11 +881,19 @@ $(document).ready(function() {
             interactive: false
         }).addTo(mapInstance);
 
+        boundsRectLayers.UTARA = L.rectangle(UTARA_DEFAULT_BOUNDS, {
+            color: '#3b82f6',
+            weight: 2,
+            dashArray: '6, 6',
+            fill: false,
+            interactive: false
+        });
+
         mapInstance.on('mousemove', function(e) {
             $('#mapCursorCoords').text(`Lat: ${e.latlng.lat.toFixed(6)}, Lng: ${e.latlng.lng.toFixed(6)}`);
         });
 
-        focusMapBounds(b);
+        focusMapBounds(SELATAN_DEFAULT_BOUNDS);
         setTimeout(() => { if (mapInstance) mapInstance.invalidateSize(); }, 300);
 
         if (typeof ResizeObserver !== 'undefined') {
@@ -810,57 +906,138 @@ $(document).ready(function() {
         }
     }
 
-    async function renderMinePlanOverlay(plan, forceReload = false) {
+    async function renderPdfToCanvas(pdfSource, maxDim = 2200, onProgress = null) {
+        if (typeof pdfjsLib === 'undefined') {
+            throw new Error('Library PDF.js belum termuat.');
+        }
+        if (onProgress) onProgress('Membaca struktur PDF...');
+        const loadingTask = pdfjsLib.getDocument(pdfSource);
+        const pdf = await loadingTask.promise;
+        const page = await pdf.getPage(1);
+        const baseVp = page.getViewport({ scale: 1 });
+        const maxSide = Math.max(baseVp.width || 1, baseVp.height || 1);
+        const scale = Math.max(0.6, Math.min(2.0, maxDim / maxSide));
+        const viewport = page.getViewport({ scale });
+
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d', { alpha: true });
+        canvas.width = Math.max(1, Math.round(viewport.width));
+        canvas.height = Math.max(1, Math.round(viewport.height));
+
+        if (onProgress) onProgress(`Merender gambar peta (${canvas.width}x${canvas.height}px)...`);
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        return canvas;
+    }
+
+    async function renderPdfUrlToDataUrl(url, onProgress = null) {
+        const canvas = await renderPdfToCanvas({ url, withCredentials: true }, 2000, onProgress);
+        return canvas.toDataURL('image/webp', 0.88);
+    }
+
+    async function renderPdfFileToBlob(file, onProgress = null) {
+        const buffer = await file.arrayBuffer();
+        const canvas = await renderPdfToCanvas({ data: new Uint8Array(buffer) }, 2200, onProgress);
+        const baseName = String(file.name || 'mine_plan').replace(/\.[^.]+$/, '');
+        return new Promise((resolve) => {
+            canvas.toBlob((blob) => {
+                if (blob && blob.size > 0) {
+                    resolve({ blob, filename: `${baseName}.webp` });
+                } else {
+                    canvas.toBlob((pngBlob) => {
+                        resolve({ blob: pngBlob, filename: `${baseName}.png` });
+                    }, 'image/png');
+                }
+            }, 'image/webp', 0.88);
+        });
+    }
+
+    function updateAreaBoundsRect(areaKey, bounds) {
+        if (!mapInstance || !bounds) return;
+        const rect = boundsRectLayers[areaKey];
+        if (rect) {
+            rect.setBounds(bounds);
+            if (areaKey === 'UTARA' && !mapInstance.hasLayer(rect)) {
+                rect.addTo(mapInstance);
+            }
+        }
+    }
+
+    async function renderMinePlans(minePlans, focusArea = null) {
         if (!mapInstance) return;
-        if (!plan) {
-            $('#activeMinePlanBadge').text('Belum ada PDF Mine Plan');
-            if (pdfOverlayLayer) {
-                mapInstance.removeLayer(pdfOverlayLayer);
-                pdfOverlayLayer = null;
+        const plans = minePlans || {};
+        const opacity = $('#togglePdfLayer').is(':checked') ? parseFloat($('#pdfOpacitySlider').val() || 0.90) : 0;
+
+        for (const areaKey of ['SELATAN', 'UTARA']) {
+            const plan = plans[areaKey] || null;
+            const defaultBounds = areaKey === 'UTARA'
+                ? (dashboardCache?.suggestedBounds?.UTARA || UTARA_DEFAULT_BOUNDS)
+                : (dashboardCache?.suggestedBounds?.SELATAN || SELATAN_DEFAULT_BOUNDS);
+
+            const badgeSel = areaKey === 'SELATAN' ? '#minePlanSelatanBadge' : '#minePlanUtaraBadge';
+            const modalSel = areaKey === 'SELATAN' ? '#modalPlanSelatanStatus' : '#modalPlanUtaraStatus';
+            const areaLabel = areaKey === 'SELATAN' ? 'Selatan' : 'Utara';
+
+            if (!plan) {
+                $(badgeSel).text(`${areaLabel}: Belum ada`);
+                $(modalSel).text('Belum diunggah');
+                activeBoundsFocus[areaKey] = defaultBounds;
+                if (pdfOverlayLayers[areaKey]) {
+                    mapInstance.removeLayer(pdfOverlayLayers[areaKey]);
+                    pdfOverlayLayers[areaKey] = null;
+                }
+                if (areaKey === 'UTARA' && boundsRectLayers.UTARA && mapInstance.hasLayer(boundsRectLayers.UTARA)) {
+                    mapInstance.removeLayer(boundsRectLayers.UTARA);
+                }
+                loadedPlanIds[areaKey] = null;
+                continue;
             }
-            loadedMinePlanId = null;
-            return;
+
+            const bounds = plan.bounds || defaultBounds;
+            activeBoundsFocus[areaKey] = bounds;
+            updateAreaBoundsRect(areaKey, bounds);
+            $(badgeSel).text(`${areaLabel}: ${plan.file_name} (${plan.updated_at || '-'})`);
+            $(modalSel).text(`${plan.file_name} (${plan.updated_at || '-'})`);
+
+            const needsRender = (focusArea === areaKey) || (loadedPlanIds[areaKey] !== plan.id) || !pdfOverlayLayers[areaKey];
+            if (!needsRender) {
+                pdfOverlayLayers[areaKey].setOpacity(opacity);
+                continue;
+            }
+
+            try {
+                let imageUrl = plan.has_rendered && plan.rendered_url ? plan.rendered_url : plan.file_url;
+                if (!plan.has_rendered && plan.file_ext === 'pdf' && typeof pdfjsLib !== 'undefined') {
+                    $(badgeSel).text(`${areaLabel}: Merender PDF...`);
+                    imageUrl = await renderPdfUrlToDataUrl(plan.file_url);
+                    $(badgeSel).text(`${areaLabel}: ${plan.file_name} (${plan.updated_at || '-'})`);
+                }
+
+                if (pdfOverlayLayers[areaKey]) {
+                    mapInstance.removeLayer(pdfOverlayLayers[areaKey]);
+                }
+
+                pdfOverlayLayers[areaKey] = L.imageOverlay(imageUrl, bounds, {
+                    pane: 'pdfMinePlanPane',
+                    opacity: opacity
+                }).addTo(mapInstance);
+
+                loadedPlanIds[areaKey] = plan.id;
+            } catch (err) {
+                console.error(`Error rendering Mine Plan ${areaKey}:`, err);
+                showToast(`Gagal merender peta ${areaLabel}: ${err?.message || 'error tidak diketahui'}`, 'warning');
+            }
         }
 
-        if (!forceReload && loadedMinePlanId === plan.id && pdfOverlayLayer) {
-            return;
-        }
-
-        $('#activeMinePlanBadge').text(`${plan.file_name} (${plan.updated_at || '-'})`);
-        const opacity = parseFloat($('#pdfOpacitySlider').val() || plan.default_opacity || 0.90);
-        const bounds = plan.bounds || DEFAULT_REF_ZONES.map_bounds;
-
-        try {
-            let imageUrl = plan.file_url;
-            if (plan.file_ext === 'pdf' && typeof pdfjsLib !== 'undefined') {
-                const loadingTask = pdfjsLib.getDocument({ url: plan.file_url, withCredentials: true });
-                const pdf = await loadingTask.promise;
-                const page = await pdf.getPage(1);
-                const viewport = page.getViewport({ scale: 2.2 });
-                const canvas = document.createElement('canvas');
-                const ctx = canvas.getContext('2d');
-                canvas.width = viewport.width;
-                canvas.height = viewport.height;
-                await page.render({ canvasContext: ctx, viewport }).promise;
-                imageUrl = canvas.toDataURL('image/png');
+        if (focusArea && activeBoundsFocus[focusArea]) {
+            focusMapBounds(activeBoundsFocus[focusArea]);
+            initialFocusApplied = true;
+        } else if (!initialFocusApplied) {
+            initialFocusApplied = true;
+            if (plans.SELATAN) {
+                focusMapBounds(activeBoundsFocus.SELATAN);
+            } else if (plans.UTARA) {
+                focusMapBounds(activeBoundsFocus.UTARA);
             }
-
-            if (pdfOverlayLayer) {
-                mapInstance.removeLayer(pdfOverlayLayer);
-            }
-
-            pdfOverlayLayer = L.imageOverlay(imageUrl, bounds, {
-                pane: 'pdfMinePlanPane',
-                opacity: $('#togglePdfLayer').is(':checked') ? opacity : 0
-            }).addTo(mapInstance);
-
-            loadedMinePlanId = plan.id;
-            if (forceReload) {
-                focusMapBounds(bounds);
-            }
-        } catch (err) {
-            console.error('Error rendering Mine Plan overlay:', err);
-            showToast(`Gagal merender file peta PDF/Gambar: ${err?.message || 'error tidak diketahui'}`, 'warning');
         }
     }
 
@@ -868,7 +1045,6 @@ $(document).ready(function() {
         if (!mapInstance || !dashboardCache) return;
         clusterLayerGroup.clearLayers();
         routeLayerGroup.clearLayers();
-        vehicleLayerGroup.clearLayers();
 
         const zones = dashboardCache.referenceZones || DEFAULT_REF_ZONES;
         const disposalZones = zones.disposal_zones || {};
@@ -917,7 +1093,7 @@ $(document).ready(function() {
                         Front: <strong>${escapeHtml(fleet.front_name)}</strong> &rarr; ${escapeHtml(fleet.target_disposal)}<br>
                         Rit Sah: <strong>${fleet.total_rit}</strong> | Est. BCM: <strong>${Number(fleet.total_bcm).toLocaleString()}</strong>
                     </div>
-                `).addTo(vehicleLayerGroup);
+                `).addTo(clusterLayerGroup);
 
                 excaMarker.on('click', () => focusFleetOnMap(fleet.exca_code));
 
@@ -932,31 +1108,239 @@ $(document).ready(function() {
             }
         });
 
-        // 3. Live Moving Haulers
-        const phaseColorMap = {
-            LOADING: '#2563eb',
-            HAULING: '#16a34a',
-            DUMPING: '#ea580c',
-            RETURNING: '#0284c7',
-            IDLE: '#64748b'
-        };
-        const vehicles = dashboardCache.movingVehicles || [];
-        vehicles.forEach(v => {
-            if (!v.lat || !v.lng) return;
-            const isDimmed = focusedExcaCode && focusedExcaCode !== v.exca_code;
-            const bg = phaseColorMap[v.phase] || phaseColorMap.IDLE;
-            const shortNum = String(v.hd_code || '').slice(-4);
-            const iconHtml = `<div class="leaflet-unit-dot" style="background:${bg}; width:26px; height:26px; opacity:${isDimmed ? 0.35 : 1};">${escapeHtml(shortNum)}</div>`;
-            L.marker([v.lat, v.lng], {
-                icon: L.divIcon({ className: '', html: iconHtml, iconSize: [26, 26], iconAnchor: [13, 13] })
-            }).bindPopup(`
-                <div class="small">
-                    <strong>Unit ${escapeHtml(v.hd_code)}</strong> (${escapeHtml(v.exca_code)})<br>
-                    Fase: <strong>${escapeHtml(v.phase)}</strong> (${v.speed_kmh} km/h)<br>
-                    Rit Sah: <strong>${v.rit_count}</strong> | GPS: ${escapeHtml(v.gps_time)}
+        // 3. Live Moving Haulers (Gojek-style smooth animation & directional arrow)
+        syncVehicleMarkers(dashboardCache.movingVehicles || []);
+    }
+
+    const PHASE_COLOR_MAP = {
+        LOADING: '#2563eb',
+        HAULING: '#16a34a',
+        DUMPING: '#ea580c',
+        RETURNING: '#0284c7',
+        IDLE: '#64748b'
+    };
+
+    function computeBearing(lat1, lng1, lat2, lng2) {
+        const toRad = d => (d * Math.PI) / 180;
+        const toDeg = r => (r * 180) / Math.PI;
+        const dLon = toRad(lng2 - lng1);
+        const y = Math.sin(dLon) * Math.cos(toRad(lat2));
+        const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+                  Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLon);
+        return (toDeg(Math.atan2(y, x)) + 360) % 360;
+    }
+
+    function buildVehicleMarkerHtml(v, bearing, isDimmed) {
+        const bg = PHASE_COLOR_MAP[v.phase] || PHASE_COLOR_MAP.IDLE;
+        const shortNum = escapeHtml(String(v.hd_code || '').slice(-4));
+        const op = isDimmed ? 0.35 : 1;
+        const rot = Math.round(bearing || 0);
+        return `
+            <div class="leaflet-unit-wrap" style="opacity:${op};">
+                <div class="leaflet-unit-label">${shortNum}</div>
+                <div class="leaflet-unit-arrow" style="background:${bg}; transform:rotate(${rot}deg);">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
+                        <path d="M12 2L19 20L12 16L5 20L12 2Z" fill="#ffffff"/>
+                    </svg>
                 </div>
-            `).addTo(vehicleLayerGroup);
+            </div>`;
+    }
+
+    function buildVehiclePopupHtml(v) {
+        return `
+            <div class="small">
+                <strong>Unit ${escapeHtml(v.hd_code)}</strong> (${escapeHtml(v.exca_code)})<br>
+                Fase: <strong>${escapeHtml(v.phase)}</strong> (${v.speed_kmh} km/h)<br>
+                Rit Sah: <strong>${v.rit_count}</strong> | GPS: ${escapeHtml(v.gps_time || '-')}
+            </div>`;
+    }
+
+    function updateMarkerVisualDom(state, v, bearing, isDimmed) {
+        const el = state.marker.getElement();
+        const bg = PHASE_COLOR_MAP[v.phase] || PHASE_COLOR_MAP.IDLE;
+        const op = isDimmed ? 0.35 : 1;
+        const rot = Math.round(bearing || 0);
+        if (el) {
+            const wrap = el.querySelector('.leaflet-unit-wrap');
+            const arrow = el.querySelector('.leaflet-unit-arrow');
+            if (wrap) wrap.style.opacity = String(op);
+            if (arrow) {
+                arrow.style.background = bg;
+                arrow.style.transform = `rotate(${rot}deg)`;
+            }
+        } else {
+            state.marker.setIcon(L.divIcon({
+                className: '',
+                html: buildVehicleMarkerHtml(v, rot, isDimmed),
+                iconSize: [34, 34],
+                iconAnchor: [17, 17]
+            }));
+        }
+        state.marker.setPopupContent(buildVehiclePopupHtml(v));
+    }
+
+    function syncVehicleMarkers(vehicles) {
+        if (!mapInstance || !vehicleLayerGroup || !trailLayerGroup) return;
+        const activeIds = new Set();
+        const nowTs = performance.now();
+        let needsAnim = false;
+
+        (vehicles || []).forEach(v => {
+            if (!v.lat || !v.lng) return;
+            const id = String(v.hd_code || '');
+            if (!id) return;
+            activeIds.add(id);
+
+            const isDimmed = focusedExcaCode && focusedExcaCode !== v.exca_code;
+            const bg = PHASE_COLOR_MAP[v.phase] || PHASE_COLOR_MAP.IDLE;
+            const lat = Number(v.lat);
+            const lng = Number(v.lng);
+            const trail = Array.isArray(v.trail) ? v.trail : [];
+            const trailLatLngs = trail.length >= 2
+                ? trail.map(p => [Number(p.lat), Number(p.lng)])
+                : [[lat, lng]];
+
+            const existing = vehicleAnimMap.get(id);
+            if (!existing) {
+                let bearing = Number(v.direction || 0);
+                let startLat = lat;
+                let startLng = lng;
+                if (trailLatLngs.length >= 2) {
+                    const prevPt = trailLatLngs[trailLatLngs.length - 2];
+                    if (!bearing) {
+                        bearing = computeBearing(prevPt[0], prevPt[1], lat, lng);
+                    }
+                    if (Number(v.speed_kmh || 0) > 1) {
+                        startLat = prevPt[0];
+                        startLng = prevPt[1];
+                    }
+                }
+
+                const trailLine = L.polyline(trailLatLngs, {
+                    color: bg,
+                    weight: 3,
+                    opacity: isDimmed ? 0.15 : 0.65,
+                    dashArray: '4, 6',
+                    interactive: false
+                }).addTo(trailLayerGroup);
+
+                const marker = L.marker([startLat, startLng], {
+                    icon: L.divIcon({
+                        className: '',
+                        html: buildVehicleMarkerHtml(v, bearing, isDimmed),
+                        iconSize: [34, 34],
+                        iconAnchor: [17, 17]
+                    }),
+                    zIndexOffset: Number(v.speed_kmh || 0) > 0 ? 500 : 100
+                }).bindPopup(buildVehiclePopupHtml(v)).addTo(vehicleLayerGroup);
+
+                const moved = Math.abs(lat - startLat) > 1e-6 || Math.abs(lng - startLng) > 1e-6;
+                if (moved) needsAnim = true;
+
+                vehicleAnimMap.set(id, {
+                    marker,
+                    trailLine,
+                    currentLat: startLat,
+                    currentLng: startLng,
+                    startLat,
+                    startLng,
+                    targetLat: lat,
+                    targetLng: lng,
+                    animStart: nowTs,
+                    animDuration: 6000,
+                    animating: moved,
+                    bearing,
+                    data: v
+                });
+            } else {
+                const prevLat = existing.currentLat;
+                const prevLng = existing.currentLng;
+                const moved = Math.abs(lat - existing.targetLat) > 1e-6 || Math.abs(lng - existing.targetLng) > 1e-6;
+
+                let bearing = Number(v.direction || 0);
+                if (!bearing && (Math.abs(lat - prevLat) > 1e-5 || Math.abs(lng - prevLng) > 1e-5)) {
+                    bearing = computeBearing(prevLat, prevLng, lat, lng);
+                } else if (!bearing && trailLatLngs.length >= 2) {
+                    const p1 = trailLatLngs[trailLatLngs.length - 2];
+                    const p2 = trailLatLngs[trailLatLngs.length - 1];
+                    if (Math.abs(p2[0] - p1[0]) > 1e-5 || Math.abs(p2[1] - p1[1]) > 1e-5) {
+                        bearing = computeBearing(p1[0], p1[1], p2[0], p2[1]);
+                    } else {
+                        bearing = existing.bearing;
+                    }
+                } else if (!bearing) {
+                    bearing = existing.bearing;
+                }
+
+                existing.bearing = bearing;
+                existing.data = v;
+                existing.marker.setZIndexOffset(Number(v.speed_kmh || 0) > 0 ? 500 : 100);
+                updateMarkerVisualDom(existing, v, bearing, isDimmed);
+
+                if (trailLatLngs.length >= 2) {
+                    existing.trailLine.setLatLngs(trailLatLngs);
+                }
+                existing.trailLine.setStyle({
+                    color: bg,
+                    opacity: isDimmed ? 0.15 : 0.65
+                });
+
+                if (moved) {
+                    existing.startLat = existing.currentLat;
+                    existing.startLng = existing.currentLng;
+                    existing.targetLat = lat;
+                    existing.targetLng = lng;
+                    existing.animStart = nowTs;
+                    existing.animDuration = 12000;
+                    existing.animating = true;
+                    needsAnim = true;
+                }
+            }
         });
+
+        for (const [id, st] of vehicleAnimMap.entries()) {
+            if (!activeIds.has(id)) {
+                vehicleLayerGroup.removeLayer(st.marker);
+                trailLayerGroup.removeLayer(st.trailLine);
+                vehicleAnimMap.delete(id);
+            }
+        }
+
+        if (needsAnim && liveEnabled && !animFrameId) {
+            startVehicleAnimationLoop();
+        }
+    }
+
+    function startVehicleAnimationLoop() {
+        if (animFrameId) return;
+        const step = (ts) => {
+            if (!liveEnabled) {
+                animFrameId = null;
+                return;
+            }
+            let anyAnimating = false;
+            for (const st of vehicleAnimMap.values()) {
+                if (!st.animating) continue;
+                const t = Math.min(1, (ts - st.animStart) / st.animDuration);
+                const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+                const curLat = st.startLat + (st.targetLat - st.startLat) * ease;
+                const curLng = st.startLng + (st.targetLng - st.startLng) * ease;
+                st.currentLat = curLat;
+                st.currentLng = curLng;
+                st.marker.setLatLng([curLat, curLng]);
+                if (t >= 1) {
+                    st.animating = false;
+                } else {
+                    anyAnimating = true;
+                }
+            }
+            if (anyAnimating) {
+                animFrameId = requestAnimationFrame(step);
+            } else {
+                animFrameId = null;
+            }
+        };
+        animFrameId = requestAnimationFrame(step);
     }
 
     function focusFleetOnMap(excaCode) {
@@ -1292,7 +1676,11 @@ $(document).ready(function() {
                 $pos.val(curPos);
             }
 
-            await renderMinePlanOverlay(resp.activeMinePlan || null, false);
+            const minePlans = resp.minePlans || {
+                SELATAN: resp.activeMinePlan || null,
+                UTARA: null
+            };
+            await renderMinePlans(minePlans, null);
             renderMapLayers();
             renderLiveFeed();
             renderOdMatrix();
@@ -1406,19 +1794,24 @@ $(document).ready(function() {
     });
 
     $('#togglePdfLayer').on('change', function() {
-        if (!pdfOverlayLayer) return;
-        const opacity = $(this).is(':checked') ? parseFloat($('#pdfOpacitySlider').val() || 0.90) : 0;
-        pdfOverlayLayer.setOpacity(opacity);
+        const checked = $(this).is(':checked');
+        const opacity = checked ? parseFloat($('#pdfOpacitySlider').val() || 0.90) : 0;
+        Object.values(pdfOverlayLayers).forEach(layer => {
+            if (layer) layer.setOpacity(opacity);
+        });
     });
     $('#pdfOpacitySlider').on('input', function() {
-        if (!pdfOverlayLayer || !$('#togglePdfLayer').is(':checked')) return;
-        pdfOverlayLayer.setOpacity(parseFloat($(this).val() || 0.90));
+        if (!$('#togglePdfLayer').is(':checked')) return;
+        const opacity = parseFloat($(this).val() || 0.90);
+        Object.values(pdfOverlayLayers).forEach(layer => {
+            if (layer) layer.setOpacity(opacity);
+        });
     });
-    $('#btnFocusPdfBounds').on('click', () => {
-        const bounds = (dashboardCache && dashboardCache.activeMinePlan && dashboardCache.activeMinePlan.bounds)
-            ? dashboardCache.activeMinePlan.bounds
-            : DEFAULT_REF_ZONES.map_bounds;
-        focusMapBounds(bounds);
+    $('#btnFocusSelatan').on('click', () => {
+        focusMapBounds(activeBoundsFocus.SELATAN || SELATAN_DEFAULT_BOUNDS);
+    });
+    $('#btnFocusUtara').on('click', () => {
+        focusMapBounds(activeBoundsFocus.UTARA || UTARA_DEFAULT_BOUNDS);
     });
     $('#btnClearFleetFocus').on('click', function() {
         focusedExcaCode = null;
@@ -1430,8 +1823,13 @@ $(document).ready(function() {
         liveEnabled = !liveEnabled;
         if (liveEnabled) {
             $(this).removeClass('btn-outline-secondary').addClass('btn-outline-success').html('<i class="fas fa-play-circle me-1"></i> Live: Aktif');
-            loadDashboard();
+            pollLivePositions();
+            startVehicleAnimationLoop();
         } else {
+            if (animFrameId) {
+                cancelAnimationFrame(animFrameId);
+                animFrameId = null;
+            }
             $(this).removeClass('btn-outline-success').addClass('btn-outline-secondary').html('<i class="fas fa-pause-circle me-1"></i> Live: Jeda');
         }
     });
@@ -1459,8 +1857,35 @@ $(document).ready(function() {
         }
     });
 
+    function fillBoundsInputsForArea(area, forceSuggested = false) {
+        const areaKey = String(area || 'SELATAN').toUpperCase() === 'UTARA' ? 'UTARA' : 'SELATAN';
+        const planBounds = (!forceSuggested && dashboardCache && dashboardCache.minePlans && dashboardCache.minePlans[areaKey] && dashboardCache.minePlans[areaKey].bounds)
+            ? dashboardCache.minePlans[areaKey].bounds
+            : null;
+        const suggested = (dashboardCache && dashboardCache.suggestedBounds && dashboardCache.suggestedBounds[areaKey])
+            ? dashboardCache.suggestedBounds[areaKey]
+            : null;
+        const b = planBounds || suggested || (areaKey === 'UTARA' ? UTARA_DEFAULT_BOUNDS : SELATAN_DEFAULT_BOUNDS);
+        $('#boundsSwLat').val(Number(b[0][0]).toFixed(6));
+        $('#boundsSwLng').val(Number(b[0][1]).toFixed(6));
+        $('#boundsNeLat').val(Number(b[1][0]).toFixed(6));
+        $('#boundsNeLng').val(Number(b[1][1]).toFixed(6));
+    }
+
+    $('#minePlanAreaInput').on('change', function() {
+        fillBoundsInputsForArea($(this).val(), false);
+    });
+
+    $('#btnAutoFillAreaBounds').on('click', function() {
+        const area = $('#minePlanAreaInput').val() || 'SELATAN';
+        fillBoundsInputsForArea(area, true);
+        showToast(`Batas koordinat otomatis diisi untuk Pit ${area === 'UTARA' ? 'Utara' : 'Selatan'}.`, 'info');
+    });
+
     $('#btnOpenMinePlanModal').on('click', function() {
         $('#minePlanFileInput').val('');
+        $('#minePlanUploadProgress').text('');
+        fillBoundsInputsForArea($('#minePlanAreaInput').val() || 'SELATAN', false);
         new bootstrap.Modal(document.getElementById('minePlanModal')).show();
     });
 
@@ -1471,11 +1896,37 @@ $(document).ready(function() {
             showToast('Pilih file peta PDF/PNG/JPG terlebih dahulu.', 'warning');
             return;
         }
+        const area = $('#minePlanAreaInput').val() || 'SELATAN';
         const fd = new FormData();
         fd.append('mine_plan_file', file);
+        fd.append('mcc_area', area);
+
+        const swLat = $('#boundsSwLat').val();
+        const swLng = $('#boundsSwLng').val();
+        const neLat = $('#boundsNeLat').val();
+        const neLng = $('#boundsNeLng').val();
+        if (swLat && swLng && neLat && neLng) {
+            fd.append('bounds_sw_lat', swLat);
+            fd.append('bounds_sw_lng', swLng);
+            fd.append('bounds_ne_lat', neLat);
+            fd.append('bounds_ne_lng', neLng);
+        }
+
         const $btn = $(this);
         $btn.prop('disabled', true);
+        $('#minePlanUploadProgress').text('Menyiapkan upload...');
         try {
+            const isPdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
+            if (isPdf && typeof pdfjsLib !== 'undefined') {
+                const { blob, filename } = await renderPdfFileToBlob(file, (msg) => {
+                    $('#minePlanUploadProgress').text(msg);
+                });
+                if (blob) {
+                    fd.append('rendered_preview', blob, filename);
+                }
+            }
+
+            $('#minePlanUploadProgress').text('Mengunggah file ke server...');
             const resp = await $.ajax({
                 url: "{{ route('frontend.fleet-tracking.mine-plan.upload') }}",
                 type: 'POST',
@@ -1487,7 +1938,13 @@ $(document).ready(function() {
             bootstrap.Modal.getInstance(document.getElementById('minePlanModal'))?.hide();
             showToast(resp.message || 'Peta tambang berhasil diunggah.', 'success');
             if (resp.layer) {
-                await renderMinePlanOverlay(resp.layer, true);
+                const areaKey = String(resp.layer.mcc_area || area).toUpperCase() === 'UTARA' ? 'UTARA' : 'SELATAN';
+                const currentPlans = Object.assign({ SELATAN: null, UTARA: null }, dashboardCache?.minePlans || {});
+                currentPlans[areaKey] = resp.layer;
+                if (dashboardCache) {
+                    dashboardCache.minePlans = currentPlans;
+                }
+                await renderMinePlans(currentPlans, areaKey);
             }
         } catch (err) {
             let errMsg = 'Gagal mengunggah file peta.';
@@ -1502,29 +1959,49 @@ $(document).ready(function() {
             }
             showToast(errMsg, 'danger');
         } finally {
+            $('#minePlanUploadProgress').text('');
             $btn.prop('disabled', false);
         }
     });
 
-    $('#btnExportRitasi').on('click', function() {
-        const params = new URLSearchParams({
-            date: $('#ftFilterDate').val() || '',
-            shift: $('#ftFilterShift').val() || '1',
-            mcc_area: getSelectedMccArea(),
-            posisi: $('#ftPosisiFilter').val() || '',
-            status: $('#ftStatusFilter').val() || 'ALL',
-            search: $('#ftSearchInput').val() || ''
-        });
-        window.location.href = `{{ route('frontend.fleet-tracking.export') }}?${params.toString()}`;
-    });
+    async function pollLivePositions() {
+        if (!liveEnabled || !dashboardCache) return;
+        try {
+            const resp = await $.ajax({
+                url: "{{ route('frontend.fleet-tracking.live-positions') }}",
+                type: 'GET',
+                cache: false,
+                data: {
+                    date: $('#ftFilterDate').val() || '',
+                    shift: $('#ftFilterShift').val() || '1',
+                    mcc_area: getSelectedMccArea(),
+                    posisi: $('#ftPosisiFilter').val() || '',
+                    status: $('#ftStatusFilter').val() || 'ALL',
+                    search: $('#ftSearchInput').val() || ''
+                }
+            });
+            if (resp && resp.success) {
+                dashboardCache.movingVehicles = resp.vehicles || [];
+                syncVehicleMarkers(dashboardCache.movingVehicles);
+                renderLiveFeed();
+            }
+        } catch (e) {
+            // Silent retry on next interval
+        }
+    }
 
     initMap();
     loadDashboard();
+    livePosTimer = setInterval(() => {
+        if (liveEnabled) {
+            pollLivePositions();
+        }
+    }, 15000);
     liveTimer = setInterval(() => {
         if (liveEnabled) {
             loadDashboard();
         }
-    }, 30000);
+    }, 45000);
 });
 </script>
 @endsection
