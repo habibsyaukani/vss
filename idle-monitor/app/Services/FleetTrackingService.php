@@ -61,10 +61,14 @@ class FleetTrackingService
     public const ROAD_WINDING_FACTOR = 1.28;
 
     private FleetSpeedPerformanceService $fleetSpeedService;
+    private LivePositionCacheService $livePositionCache;
 
-    public function __construct(FleetSpeedPerformanceService $fleetSpeedService)
-    {
+    public function __construct(
+        FleetSpeedPerformanceService $fleetSpeedService,
+        ?LivePositionCacheService $livePositionCache = null
+    ) {
         $this->fleetSpeedService = $fleetSpeedService;
+        $this->livePositionCache = $livePositionCache ?? app(LivePositionCacheService::class);
     }
 
     public function normalizeShiftNumber(string|int|null $shift): int
@@ -774,6 +778,7 @@ class FleetTrackingService
         $deviceIdList = array_values($allDeviceIds);
         $tripsByDevice = collect();
         $statesByDevice = collect();
+        $redisPositions = [];
 
         if (!empty($deviceIdList)) {
             $tripsByDevice = RitasiTrip::where('shift_date', $shiftDate)
@@ -789,6 +794,8 @@ class FleetTrackingService
                 ->get()
                 ->keyBy('device_id');
         }
+
+        $redisPositions = $this->livePositionCache->getPositions($deviceIdList);
 
         $clusterMap = FleetLoadingCluster::where('shift_date', $shiftDate)
             ->where('shift_number', $shiftNumber)
@@ -923,26 +930,46 @@ class FleetTrackingService
                     $activeInFleet++;
                 }
 
-                if ($cid && $unitState && $unitState->last_lat && $unitState->last_lng && !isset($seenVehicles[$cid])) {
-                    $seenVehicles[$cid] = true;
-                    $movingVehicles[] = [
-                        'device_id'      => $cid,
-                        'hd_code'        => $u['hd_code'],
-                        'exca_code'      => $fleet->pc_code,
-                        'mcc_area'       => $normArea,
-                        'mcc_area_label' => FleetSetting::mccAreaLabel($normArea),
-                        'front_name'     => $fleetPosisi,
-                        'disposal_name'  => $unitState->disposal_name ?: ($targetDisposal ?? '-'),
-                        'phase'          => $unitState->phase ?: 'IDLE',
-                        'lat'            => (float) $unitState->last_lat,
-                        'lng'            => (float) $unitState->last_lng,
-                        'speed_kmh'      => round((float) $unitState->last_speed_kmh, 1),
-                        'direction'      => (int) $unitState->last_direction,
-                        'gps_time'       => $unitState->last_gps_at ? $unitState->last_gps_at->format('H:i:s') : '-',
-                        'gps_ts'         => $unitState->last_gps_at ? $unitState->last_gps_at->timestamp : 0,
-                        'rit_count'      => $uRit,
-                        'vessel_bcm'     => self::resolveVesselBcm($u['hd_code']),
-                    ];
+                if ($cid && !isset($seenVehicles[$cid])) {
+                    $rp = $redisPositions[$cid] ?? null;
+                    $stateTs = ($unitState && $unitState->last_gps_at) ? $unitState->last_gps_at->timestamp : 0;
+                    $redisTs = (int) ($rp['gps_ts'] ?? 0);
+                    $hasStateCoords = $unitState && $unitState->last_lat && $unitState->last_lng;
+                    $hasRedisCoords = is_array($rp) && isset($rp['lat'], $rp['lng']);
+
+                    $useRedis = $hasRedisCoords && ($redisTs >= $stateTs || !$hasStateCoords);
+                    if ($useRedis || $hasStateCoords) {
+                        $seenVehicles[$cid] = true;
+                        $lat = $useRedis ? (float) $rp['lat'] : (float) $unitState->last_lat;
+                        $lng = $useRedis ? (float) $rp['lng'] : (float) $unitState->last_lng;
+                        $spd = $useRedis ? round((float) ($rp['speed_kmh'] ?? 0), 1) : round((float) $unitState->last_speed_kmh, 1);
+                        $dir = $useRedis ? (int) ($rp['direction'] ?? 0) : (int) $unitState->last_direction;
+                        $gpsTs = $useRedis ? $redisTs : $stateTs;
+                        $gpsTime = $useRedis
+                            ? (substr((string) ($rp['gps_time'] ?? ''), 11, 8) ?: '-')
+                            : ($unitState->last_gps_at ? $unitState->last_gps_at->format('H:i:s') : '-');
+
+                        $movingVehicles[] = [
+                            'device_id'      => $cid,
+                            'hd_code'        => $u['hd_code'],
+                            'exca_code'      => $fleet->pc_code,
+                            'mcc_area'       => $normArea,
+                            'mcc_area_label' => FleetSetting::mccAreaLabel($normArea),
+                            'front_name'     => $fleetPosisi,
+                            'disposal_name'  => $unitState?->disposal_name ?: ($targetDisposal ?? '-'),
+                            'phase'          => $unitState?->phase ?: 'IDLE',
+                            'lat'            => $lat,
+                            'lng'            => $lng,
+                            'speed_kmh'      => $spd,
+                            'direction'      => $dir,
+                            'gps_time'       => $gpsTime,
+                            'gps_ts'         => $gpsTs,
+                            'rit_count'      => $uRit,
+                            'vessel_bcm'     => self::resolveVesselBcm($u['hd_code']),
+                            'online_status'  => $rp['online_status'] ?? null,
+                            'source'         => $useRedis ? ($rp['source'] ?? 'redis') : 'ritasi_state',
+                        ];
+                    }
                 }
 
                 $haulerSummaries[] = [
@@ -1176,19 +1203,288 @@ class FleetTrackingService
         ];
     }
 
-    public function getLivePositions(string $date, int $shiftNumber, array $filters = []): array
+    /**
+     * Endpoint ringan Live Tracking (independen dari ritasi:process & zero dashboard rebuild).
+     * Membaca koordinat & trail 15 titik terkini dari Redis HMGET secara batch,
+     * dengan fallback otomatis ke RitasiUnitState jika Redis kosong atau mati.
+     */
+    public function getLivePositions(string $date, int $shiftNumber, array $filters = [], ?string $liveHashKey = null): array
     {
-        $dash = $this->getDashboardData($date, $shiftNumber, $filters);
-        $vehicles = $dash['movingVehicles'] ?? [];
-        if (empty($vehicles)) {
-            return ['vehicles' => [], 'updated_at_wita' => $dash['meta']['updated_at_wita'] ?? '-'];
+        $bounds = $this->shiftBounds($date, $shiftNumber);
+        $shiftDate = $bounds['date'];
+        $requestedArea = !empty($filters['mcc_area'])
+            ? FleetSetting::normalizeMccArea((string) $filters['mcc_area'])
+            : null;
+
+        $version = (int) Cache::get(self::CACHE_VERSION_KEY, 1);
+        $areaKey = $requestedArea ? preg_replace('/[^A-Z0-9_]/', '_', $requestedArea) : 'ALL';
+        $rosterCacheKey = "fleet_tracking_live_roster_v1_{$version}_{$shiftDate}_s{$shiftNumber}_{$areaKey}";
+
+        $roster = Cache::remember($rosterCacheKey, 20, function () use ($bounds, $requestedArea) {
+            return $this->buildLiveRosterPayload($bounds, $requestedArea);
+        });
+
+        $search = trim(strtolower((string) ($filters['search'] ?? '')));
+        $posisiFilter = strtoupper(trim((string) ($filters['posisi'] ?? '')));
+        $statusFilter = strtoupper(trim((string) ($filters['status'] ?? '')));
+
+        $filteredRoster = array_values(array_filter($roster, function (array $item) use ($search, $posisiFilter, $statusFilter) {
+            if ($posisiFilter !== '' && strtoupper((string) ($item['front_name'] ?? '')) !== $posisiFilter) {
+                return false;
+            }
+            if ($statusFilter !== '' && $statusFilter !== 'ALL' && strtoupper((string) ($item['exca_status'] ?? '')) !== $statusFilter) {
+                return false;
+            }
+            if ($search !== '') {
+                $hay = strtolower(
+                    ($item['exca_code'] ?? '') . ' ' .
+                    ($item['front_name'] ?? '') . ' ' .
+                    ($item['exca_status'] ?? '') . ' ' .
+                    ($item['hd_code'] ?? '')
+                );
+                if (!str_contains($hay, $search)) {
+                    return false;
+                }
+            }
+            return true;
+        }));
+
+        if (empty($filteredRoster)) {
+            return [
+                'vehicles'        => [],
+                'updated_at_wita' => Carbon::now(config('app.timezone', 'Asia/Makassar'))->format('d M Y H:i:s') . ' WITA',
+            ];
         }
 
-        $bounds = $this->shiftBounds($date, $shiftNumber);
-        $deviceIds = array_values(array_unique(array_filter(array_column($vehicles, 'device_id'))));
-        $cacheKey = 'ft_live_trails_' . md5(json_encode([$bounds['date'], $shiftNumber, $deviceIds]));
+        $deviceIds = array_values(array_unique(array_column($filteredRoster, 'device_id')));
+        $redisPositions = $this->livePositionCache->getPositions(
+            $deviceIds,
+            $liveHashKey ?? LivePositionCacheService::HASH_KEY
+        );
 
-        $trailsByDevice = Cache::remember($cacheKey, 12, function () use ($deviceIds, $bounds) {
+        $nowTs = Carbon::now(config('app.timezone', 'Asia/Makassar'))->timestamp;
+        $vehicles = [];
+        $fallbackTrailDeviceIds = [];
+
+        foreach ($filteredRoster as $item) {
+            $cid = $item['device_id'];
+            $rp = $redisPositions[$cid] ?? null;
+
+            $stateTs = (int) ($item['state_gps_ts'] ?? 0);
+            $redisTs = (int) ($rp['gps_ts'] ?? 0);
+            $hasStateCoords = $item['state_lat'] !== null && $item['state_lng'] !== null;
+            $hasRedisCoords = is_array($rp) && isset($rp['lat'], $rp['lng']);
+
+            if ($hasRedisCoords && ($redisTs >= $stateTs || !$hasStateCoords)) {
+                $trail = [];
+                if (!empty($rp['trail']) && is_array($rp['trail'])) {
+                    $trail = array_slice($rp['trail'], -LivePositionCacheService::MAX_TRAIL_POINTS);
+                }
+
+                $gpsTimeFull = (string) ($rp['gps_time'] ?? '');
+                $gpsShortTime = strlen($gpsTimeFull) >= 19 ? substr($gpsTimeFull, 11, 8) : ($gpsTimeFull ?: '-');
+
+                $vehicles[] = [
+                    'device_id'      => $cid,
+                    'hd_code'        => $item['hd_code'],
+                    'exca_code'      => $item['exca_code'],
+                    'mcc_area'       => $item['mcc_area'],
+                    'mcc_area_label' => $item['mcc_area_label'],
+                    'front_name'     => $item['front_name'],
+                    'disposal_name'  => $item['disposal_name'],
+                    'phase'          => $item['phase'],
+                    'lat'            => (float) $rp['lat'],
+                    'lng'            => (float) $rp['lng'],
+                    'speed_kmh'      => round((float) ($rp['speed_kmh'] ?? 0), 1),
+                    'direction'      => (int) ($rp['direction'] ?? 0),
+                    'gps_time'       => $gpsShortTime,
+                    'gps_ts'         => $redisTs,
+                    'gps_age_sec'    => $redisTs > 0 ? max(0, $nowTs - $redisTs) : null,
+                    'rit_count'      => $item['rit_count'],
+                    'vessel_bcm'     => $item['vessel_bcm'],
+                    'online_status'  => $rp['online_status'] ?? null,
+                    'source'         => $rp['source'] ?? 'redis',
+                    'trail'          => $trail,
+                ];
+            } elseif ($hasStateCoords) {
+                $fallbackTrailDeviceIds[] = $cid;
+                $vehicles[] = [
+                    'device_id'      => $cid,
+                    'hd_code'        => $item['hd_code'],
+                    'exca_code'      => $item['exca_code'],
+                    'mcc_area'       => $item['mcc_area'],
+                    'mcc_area_label' => $item['mcc_area_label'],
+                    'front_name'     => $item['front_name'],
+                    'disposal_name'  => $item['disposal_name'],
+                    'phase'          => $item['phase'],
+                    'lat'            => (float) $item['state_lat'],
+                    'lng'            => (float) $item['state_lng'],
+                    'speed_kmh'      => round((float) ($item['state_speed_kmh'] ?? 0), 1),
+                    'direction'      => (int) ($item['state_direction'] ?? 0),
+                    'gps_time'       => $item['state_gps_time'] ?: '-',
+                    'gps_ts'         => $stateTs,
+                    'gps_age_sec'    => $stateTs > 0 ? max(0, $nowTs - $stateTs) : null,
+                    'rit_count'      => $item['rit_count'],
+                    'vessel_bcm'     => $item['vessel_bcm'],
+                    'online_status'  => $rp['online_status'] ?? null,
+                    'source'         => 'ritasi_state_fallback',
+                    'trail'          => [],
+                ];
+            }
+        }
+
+        // Hanya query gps_tracks_raw untuk unit yang gagal/belum ada di Redis (zero scan saat Redis normal)
+        if (!empty($fallbackTrailDeviceIds) && $liveHashKey === null) {
+            $trailsByDevice = $this->fetchFallbackTrails($fallbackTrailDeviceIds, $bounds);
+            foreach ($vehicles as &$v) {
+                if ($v['source'] === 'ritasi_state_fallback' && isset($trailsByDevice[$v['device_id']])) {
+                    $v['trail'] = $trailsByDevice[$v['device_id']];
+                }
+            }
+            unset($v);
+        }
+
+        usort($vehicles, function (array $a, array $b) {
+            $aMoving = ($a['speed_kmh'] ?? 0) > 0 ? 1 : 0;
+            $bMoving = ($b['speed_kmh'] ?? 0) > 0 ? 1 : 0;
+            if ($aMoving !== $bMoving) {
+                return $bMoving <=> $aMoving;
+            }
+            $tsCmp = ($b['gps_ts'] ?? 0) <=> ($a['gps_ts'] ?? 0);
+            if ($tsCmp !== 0) {
+                return $tsCmp;
+            }
+            return ($b['speed_kmh'] ?? 0) <=> ($a['speed_kmh'] ?? 0);
+        });
+
+        return [
+            'vehicles'        => $vehicles,
+            'updated_at_wita' => Carbon::now(config('app.timezone', 'Asia/Makassar'))->format('d M Y H:i:s') . ' WITA',
+        ];
+    }
+
+    /**
+     * Roster ringan untuk endpoint Live Tracking: batch load FleetSetting, RitasiUnitState, dan RitasiTrip count (zero N+1).
+     */
+    private function buildLiveRosterPayload(array $bounds, ?string $requestedArea): array
+    {
+        $shiftDate = $bounds['date'];
+        $shiftNumber = $bounds['shift_number'];
+        $shiftStr = $bounds['shift'];
+
+        $target = $this->fleetSpeedService->resolveManagedShiftTarget($shiftDate, $shiftStr, $requestedArea);
+        $fleetQuery = FleetSetting::with('units')
+            ->where('fleet_date', $target['date'])
+            ->where('shift', $target['shift'])
+            ->orderBy('pc_code');
+
+        if ($requestedArea !== null) {
+            $fleetQuery->where('mcc_area', $requestedArea);
+        }
+
+        $fleets = $fleetQuery->get();
+        if ($fleets->isEmpty()) {
+            return [];
+        }
+
+        $deviceIndex = $this->fleetSpeedService->getDeviceIndex();
+        $rosterDraft = [];
+        $allDeviceIds = [];
+        $seen = [];
+
+        foreach ($fleets as $fleet) {
+            $normArea = FleetSetting::normalizeMccArea($fleet->mcc_area) ?? 'UMUM';
+            $fleetStatus = strtoupper(trim((string) ($fleet->status ?: 'RFU')));
+            $fleetPosisi = trim((string) ($fleet->posisi ?: '-'));
+            $refZone = $this->resolveFrontReference($fleetPosisi);
+            $defaultDisposal = $refZone['default_disposal'] ?? '-';
+
+            foreach ($fleet->units as $unit) {
+                $matched = !empty($unit->device_id)
+                    ? ($deviceIndex['by_id'][(string) $unit->device_id] ?? null)
+                    : $this->fleetSpeedService->matchDevice($unit->hd_code, $deviceIndex);
+
+                if (!$matched) {
+                    continue;
+                }
+
+                $cid = (string) $matched['device_id'];
+                if ($cid === '' || isset($seen[$cid])) {
+                    continue;
+                }
+                $seen[$cid] = true;
+                $allDeviceIds[] = $cid;
+
+                $displayHd = self::extractDisplayUnitCode($unit->hd_code);
+                $rosterDraft[] = [
+                    'device_id'        => $cid,
+                    'hd_code'          => $displayHd,
+                    'exca_code'        => $fleet->pc_code,
+                    'exca_status'      => $fleetStatus,
+                    'mcc_area'         => $normArea,
+                    'mcc_area_label'   => FleetSetting::mccAreaLabel($normArea),
+                    'front_name'       => $fleetPosisi,
+                    'default_disposal' => $defaultDisposal,
+                    'vessel_bcm'       => self::resolveVesselBcm($displayHd),
+                ];
+            }
+        }
+
+        if (empty($allDeviceIds)) {
+            return [];
+        }
+
+        $statesByDevice = RitasiUnitState::where('shift_date', $shiftDate)
+            ->where('shift_number', $shiftNumber)
+            ->whereIn('device_id', $allDeviceIds)
+            ->get([
+                'device_id', 'phase', 'disposal_name', 'last_lat', 'last_lng',
+                'last_speed_kmh', 'last_direction', 'last_gps_at',
+            ])
+            ->keyBy('device_id');
+
+        $tripCounts = RitasiTrip::selectRaw('device_id, COUNT(*) as rit_count')
+            ->where('shift_date', $shiftDate)
+            ->where('shift_number', $shiftNumber)
+            ->where('status', 'SAH')
+            ->whereIn('device_id', $allDeviceIds)
+            ->groupBy('device_id')
+            ->pluck('rit_count', 'device_id')
+            ->all();
+
+        $out = [];
+        foreach ($rosterDraft as $row) {
+            $cid = $row['device_id'];
+            $st = $statesByDevice->get($cid);
+            $out[] = [
+                'device_id'       => $cid,
+                'hd_code'         => $row['hd_code'],
+                'exca_code'       => $row['exca_code'],
+                'exca_status'     => $row['exca_status'],
+                'mcc_area'        => $row['mcc_area'],
+                'mcc_area_label'  => $row['mcc_area_label'],
+                'front_name'      => $row['front_name'],
+                'disposal_name'   => $st?->disposal_name ?: $row['default_disposal'],
+                'phase'           => $st?->phase ?: 'IDLE',
+                'rit_count'       => (int) ($tripCounts[$cid] ?? 0),
+                'vessel_bcm'      => $row['vessel_bcm'],
+                'state_lat'       => $st?->last_lat !== null ? (float) $st->last_lat : null,
+                'state_lng'       => $st?->last_lng !== null ? (float) $st->last_lng : null,
+                'state_speed_kmh' => $st ? round((float) $st->last_speed_kmh, 1) : 0.0,
+                'state_direction' => $st ? (int) $st->last_direction : 0,
+                'state_gps_time'  => ($st && $st->last_gps_at) ? $st->last_gps_at->format('H:i:s') : null,
+                'state_gps_ts'    => ($st && $st->last_gps_at) ? $st->last_gps_at->timestamp : 0,
+            ];
+        }
+
+        return $out;
+    }
+
+    private function fetchFallbackTrails(array $deviceIds, array $bounds): array
+    {
+        $cacheKey = 'ft_live_trails_fb_' . md5(json_encode([$bounds['date'], $bounds['shift_number'], $deviceIds]));
+
+        return Cache::remember($cacheKey, 12, function () use ($deviceIds, $bounds) {
             if (empty($deviceIds)) {
                 return [];
             }
@@ -1207,16 +1503,10 @@ class FleetTrackingService
                 }
             }
 
-            $maxTime = RitasiUnitState::where('shift_date', $bounds['date'])
-                ->where('shift_number', $bounds['shift_number'])
-                ->whereIn('device_id', $deviceIds)
-                ->max('last_gps_at');
-
-            if (!$maxTime) {
-                return [];
+            $endCarbon = Carbon::now(config('app.timezone', 'Asia/Makassar'));
+            if ($endCarbon->gt($bounds['end'])) {
+                $endCarbon = $bounds['end']->copy();
             }
-
-            $endCarbon = Carbon::parse($maxTime, config('app.timezone', 'Asia/Makassar'));
             $startCarbon = $endCarbon->copy()->subMinutes(8);
             if ($startCarbon->lt($bounds['start'])) {
                 $startCarbon = $bounds['start']->copy();
@@ -1250,24 +1540,13 @@ class FleetTrackingService
             }
 
             foreach ($trails as $cid => $pts) {
-                if (count($pts) > 15) {
-                    $trails[$cid] = array_slice($pts, -15);
+                if (count($pts) > LivePositionCacheService::MAX_TRAIL_POINTS) {
+                    $trails[$cid] = array_slice($pts, -LivePositionCacheService::MAX_TRAIL_POINTS);
                 }
             }
 
             return $trails;
         });
-
-        foreach ($vehicles as &$v) {
-            $cid = $v['device_id'] ?? null;
-            $v['trail'] = ($cid && isset($trailsByDevice[$cid])) ? $trailsByDevice[$cid] : [];
-        }
-        unset($v);
-
-        return [
-            'vehicles'        => $vehicles,
-            'updated_at_wita' => Carbon::now(config('app.timezone', 'Asia/Makassar'))->format('d M Y H:i:s') . ' WITA',
-        ];
     }
 
     public function getSuggestedAreaBounds(string $date, int $shiftNumber): array

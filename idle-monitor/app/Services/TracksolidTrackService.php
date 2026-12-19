@@ -51,8 +51,10 @@ class TracksolidTrackService
         $stats['total_fetched'] = count($tracks);
         $device = Device::where('imei', $imei)->orWhere('device_id', $imei)->first();
         $deviceName = $device ? $device->device_name : $imei;
+        $canonicalDeviceId = ($device && !empty($device->device_id)) ? (string) $device->device_id : $imei;
 
         $insertData = [];
+        $redisPoints = [];
 
         $flushInsert = function () use (&$insertData, &$stats, $imei) {
             if (empty($insertData)) {
@@ -111,6 +113,15 @@ class TracksolidTrackService
                     'created_at'       => Carbon::now(),
                     'updated_at'       => Carbon::now(),
                 ];
+
+                $redisPoints[$gpsTime] = [
+                    'lat'       => $track['lat'] ?? 0,
+                    'lng'       => $track['lng'] ?? 0,
+                    'speed'     => isset($track['gpsSpeed']) ? (float) $track['gpsSpeed'] : 0.0,
+                    'direction' => isset($track['direction']) ? (int) $track['direction'] : 0,
+                    'acc_state' => (isset($track['accStatus']) && $track['accStatus'] === 'ON') ? 1 : 0,
+                    'gps_time'  => $gpsTime,
+                ];
                 
                 // Chunk insert to avoid memory issues if track list is huge
                 if (count($insertData) >= 500) {
@@ -131,6 +142,13 @@ class TracksolidTrackService
                 $stats['errors'][] = "IMEI {$imei}: " . $e->getMessage();
                 $insertData = [];
             }
+        }
+
+        if (!empty($redisPoints)) {
+            app(LivePositionCacheService::class)->pushBatch(
+                [$canonicalDeviceId => array_values($redisPoints)],
+                'tracksolid_rest'
+            );
         }
 
         return $stats;

@@ -6,6 +6,7 @@ use Illuminate\Console\Command;
 use React\EventLoop\Loop;
 use Ratchet\Client\Connector;
 use Ratchet\Client\WebSocket;
+use App\Services\LivePositionCacheService;
 use App\Services\VssAuthService;
 use App\Models\GpsTrack;
 use App\Models\IdleAlarm;
@@ -33,9 +34,14 @@ class HowenWebsocketListenCommand extends Command
     // FIX: Counter reconnect untuk backoff bertahap
     private $reconnectAttempt = 0;
 
+    private ?LivePositionCacheService $liveCache = null;
+    private array $deviceNameCache = [];
+    private int $deviceCacheLoadedAt = 0;
+
     public function handle()
     {
         $this->authService = new VssAuthService();
+        $this->liveCache = app(LivePositionCacheService::class);
         $this->username = config('vss.username');
 
         $this->info('Starting Howen WebSocket Listener Daemon...');
@@ -238,8 +244,8 @@ class HowenWebsocketListenCommand extends Command
                 case '80004': // Alarm Push
                     $this->handleAlarmPush($payload);
                     break;
-                case '80005': // Online/Offline Status (Opsional)
-                    // You can update device online status here if needed
+                case '80005': // Online/Offline Status
+                    $this->handleStatusPush($payload);
                     break;
                 case '80009': // Heartbeat Response
                     // Ignore response payload, just keeping connection alive
@@ -310,10 +316,23 @@ class HowenWebsocketListenCommand extends Command
 
         if ($lat == 0 || $lon == 0) return; // Invalid GPS
 
-        $device = Device::where('device_id', $deviceId)->select('id', 'device_name')->first();
-        $deviceName = $device ? $device->device_name : null;
+        $deviceName = $this->resolveDeviceName((string) $deviceId);
 
         $acc = (isset($payload['basic']['key']) && $payload['basic']['key'] == 1);
+
+        // Push instan ke Redis agar Live Tracking tidak perlu menunggu ritasi:process
+        if ($this->liveCache) {
+            $this->liveCache->pushPoint((string) $deviceId, [
+                'lat'       => $lat,
+                'lng'       => $lon,
+                'speed'     => $speed,
+                'direction' => (int) ($loc['direct'] ?? 0),
+                'acc_state' => $acc ? 1 : 0,
+                'mode'      => isset($loc['mode']) ? (int) $loc['mode'] : null,
+                'precision' => isset($loc['precision']) ? (int) $loc['precision'] : null,
+                'gps_time'  => $gpsTimeStr,
+            ], 'howen_ws');
+        }
 
         try {
             // 1. Simpan ke gps_tracks_raw (Cek apakah record device_id + gps_time sudah ada untuk mencegah duplicate)
@@ -474,5 +493,43 @@ class HowenWebsocketListenCommand extends Command
                 'payload' => $payload,
             ]);
         }
+    }
+
+    private function handleStatusPush(array $payload): void
+    {
+        $deviceId = trim((string) ($payload['deviceID'] ?? $payload['deviceId'] ?? ''));
+        if ($deviceId === '' || !$this->liveCache) {
+            return;
+        }
+
+        $rawStatus = $payload['accessMode'] ?? $payload['online'] ?? $payload['status'] ?? null;
+        if ($rawStatus === null) {
+            return;
+        }
+
+        $norm = strtolower(trim((string) $rawStatus));
+        $status = in_array($norm, ['1', 'true', 'online', 'on'], true)
+            ? 'ONLINE'
+            : (in_array($norm, ['0', 'false', 'offline', 'off'], true) ? 'OFFLINE' : strtoupper($norm));
+
+        $this->liveCache->updateOnlineStatus($deviceId, $status, time());
+    }
+
+    private function resolveDeviceName(string $deviceId): ?string
+    {
+        $now = time();
+        if (empty($this->deviceNameCache) || ($now - $this->deviceCacheLoadedAt) > 900) {
+            $this->deviceNameCache = Device::pluck('device_name', 'device_id')
+                ->mapWithKeys(fn ($name, $id) => [(string) $id => $name])
+                ->all();
+            $this->deviceCacheLoadedAt = $now;
+        }
+
+        if (!array_key_exists($deviceId, $this->deviceNameCache)) {
+            $device = Device::where('device_id', $deviceId)->select('device_name')->first();
+            $this->deviceNameCache[$deviceId] = $device ? $device->device_name : null;
+        }
+
+        return $this->deviceNameCache[$deviceId] ?? null;
     }
 }

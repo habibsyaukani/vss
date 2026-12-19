@@ -352,17 +352,10 @@ class GpsTrackSyncService
         // ⚡ Matikan query log agar tidak menumpuk di memory saat proses besar
         \Illuminate\Support\Facades\DB::connection()->disableQueryLog();
 
-        // ✅ FILTER 1: Hanya simpan data bergerak (speed > 0)
-        $records = array_filter($records, function ($item) {
-            return isset($item['speed']) && (float)$item['speed'] > 0;
-        });
-
-        if (empty($records)) return 0;
-
-        // ✅ FILTER 2: Skip data dengan createtime dari masa depan (hardware clock rusak)
+        // ✅ FILTER 2 (untuk live cache & DB): Skip data dengan createtime dari masa depan (hardware clock rusak)
         $timezone = config('app.timezone', 'Asia/Makassar');
         $nowApp = now()->setTimezone($timezone);
-        $records = array_filter($records, function ($item) use ($nowApp, $timezone) {
+        $recordsNotFuture = array_filter($records, function ($item) use ($nowApp, $timezone) {
             $rawTime = $item['createtime'] ?? null;
             if (!$rawTime) return true; // Kalau tidak ada waktu, biarkan masuk
             try {
@@ -371,6 +364,34 @@ class GpsTrackSyncService
             } catch (\Throwable $e) {
                 return true;
             }
+        });
+
+        // Update Redis latest position (termasuk status berhenti speed=0 sebagai fallback jika WS jeda, dijaga monotonic gps_ts)
+        $livePointsByDevice = [];
+        foreach ($recordsNotFuture as $item) {
+            $devId = trim((string) ($deviceId ?? ($item['_injected_device_id'] ?? '')));
+            $gTime = $this->parseTime($item['createtime'] ?? null);
+            if ($devId === '' || !$gTime) {
+                continue;
+            }
+            $livePointsByDevice[$devId][] = [
+                'lat'       => $item['latitude'] ?? 0,
+                'lng'       => $item['longitude'] ?? 0,
+                'speed'     => isset($item['speed']) ? (float) $item['speed'] : 0.0,
+                'direction' => isset($item['direct']) ? (int) $item['direct'] : 0,
+                'acc_state' => isset($item['accState']) ? (int) $item['accState'] : null,
+                'mode'      => isset($item['mode']) ? (int) $item['mode'] : null,
+                'precision' => isset($item['precision']) ? (int) $item['precision'] : null,
+                'gps_time'  => $gTime instanceof Carbon ? $gTime->toDateTimeString() : (string) $gTime,
+            ];
+        }
+        if (!empty($livePointsByDevice)) {
+            app(LivePositionCacheService::class)->pushBatch($livePointsByDevice, 'howen_rest');
+        }
+
+        // ✅ FILTER 1: Hanya simpan data bergerak (speed > 0) ke gps_tracks_raw
+        $records = array_filter($recordsNotFuture, function ($item) {
+            return isset($item['speed']) && (float)$item['speed'] > 0;
         });
 
         if (empty($records)) return 0;
