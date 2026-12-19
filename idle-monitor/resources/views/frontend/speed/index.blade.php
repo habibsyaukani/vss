@@ -242,7 +242,41 @@
     .speed-filter-group {
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+    .speed-pill-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 24px;
+        padding: 3px 8px 3px 3px;
+    }
+    .speed-threshold-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 11px;
+        font-weight: 600;
+        color: #475569;
+    }
+    .speed-threshold-input {
+        width: 54px;
+        padding: 2px 6px;
+        font-size: 12px;
+        font-weight: 700;
+        color: #1e293b;
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 12px;
+        text-align: center;
+    }
+    .speed-threshold-input:focus {
+        outline: none;
+        border-color: #1963f2;
+        box-shadow: 0 0 0 2px rgba(25,99,242,0.15);
     }
     .speed-filter-group label {
         font-size: 12px;
@@ -326,8 +360,6 @@
     }
     #exportLoading .spinner-border {
         width: 3rem; height: 3rem; color: #1963f2;
-    }
-        border-color: #dc2626;
     }
     .speed-dot {
         width: 8px;
@@ -499,14 +531,28 @@
     <!-- Speed Filter -->
     <div class="speed-filter-group ms-3">
         <label><i class="fas fa-tachometer-alt me-1"></i> SPEED</label>
-        <button type="button" class="btn-speed-filter active-low" id="btnLowSpeed">
-            <span class="speed-dot" style="background:#1963f2;"></span>
-            Low Speed &lt;15 km/h
-        </button>
-        <button type="button" class="btn-speed-filter" id="btnHighSpeed">
-            <span class="speed-dot" style="background:#dc2626;"></span>
-            High Speed &ge;15 km/h
-        </button>
+        <div class="speed-pill-wrap">
+            <button type="button" class="btn-speed-filter active-low" id="btnLowSpeed">
+                <span class="speed-dot" style="background:#1963f2;"></span>
+                Low Speed &lt;<span id="lblLowThreshold">15</span> km/h
+            </button>
+            <div class="speed-threshold-chip" title="Atur batas maksimal Low Speed (km/h)">
+                <span>&lt;</span>
+                <input type="number" id="lowSpeedThreshold" class="speed-threshold-input" value="15" min="1" max="200" step="0.5" aria-label="Batas Low Speed (km/h)">
+                <span>km/h</span>
+            </div>
+        </div>
+        <div class="speed-pill-wrap">
+            <button type="button" class="btn-speed-filter" id="btnHighSpeed">
+                <span class="speed-dot" style="background:#dc2626;"></span>
+                High Speed &gt;<span id="lblHighThreshold">43</span> km/h
+            </button>
+            <div class="speed-threshold-chip" title="Atur batas minimal High Speed (km/h)">
+                <span>&gt;</span>
+                <input type="number" id="highSpeedThreshold" class="speed-threshold-input" value="43" min="1" max="250" step="0.5" aria-label="Batas High Speed (km/h)">
+                <span>km/h</span>
+            </div>
+        </div>
     </div>
 
     <div class="ms-auto d-flex align-items-center gap-2">
@@ -577,8 +623,23 @@ $(function() {
         return ids;
     }
 
-    // ---- Speed Filter State — default: Low Speed aktif ----
+    // ---- Speed Filter State — default: Low Speed (<15) aktif, High Speed (>43) ----
     let activeSpeedFilter = 'low';
+
+    function getLowThreshold() {
+        const val = parseFloat($('#lowSpeedThreshold').val());
+        return (!Number.isNaN(val) && val > 0 && val <= 200) ? val : 15;
+    }
+
+    function getHighThreshold() {
+        const val = parseFloat($('#highSpeedThreshold').val());
+        return (!Number.isNaN(val) && val > 0 && val <= 250) ? val : 43;
+    }
+
+    function syncThresholdLabels() {
+        $('#lblLowThreshold').text(getLowThreshold());
+        $('#lblHighThreshold').text(getHighThreshold());
+    }
 
     // Disable annoying DataTables alert popup (e.g., when AJAX is aborted by clicking another filter quickly)
     $.fn.dataTable.ext.errMode = 'none';
@@ -608,9 +669,11 @@ $(function() {
                 d.device_ids   = JSON.stringify(getSelectedDeviceIds());
                 d.location     = $('#locationFilter').val();
                 d.series       = $('#seriesFilter').val();
-                d.start_date   = $('#filterDate').val();
-                d.end_date     = $('#filterDate').val();
-                d.speed_filter = activeSpeedFilter; // 'low', 'high', or ''
+                d.start_date     = $('#filterDate').val();
+                d.end_date       = $('#filterDate').val();
+                d.speed_filter   = activeSpeedFilter; // 'low', 'high', or ''
+                d.low_threshold  = getLowThreshold();
+                d.high_threshold = getHighThreshold();
             }
         },
         columns: [
@@ -643,23 +706,18 @@ $(function() {
                 data: 'speed',
                 name: 'speed',
                 render: function(data) {
-                    let cls, label;
+                    let cls;
                     const spd = parseFloat(data) || 0;
-                    if (spd >= 100) {
-                        cls   = 'speed-high';   // merah — sangat cepat
-                        label = '🔴';
-                    } else if (spd >= 41) {
-                        cls   = 'speed-warning'; // kuning — cepat
-                        label = '🟡';
-                    } else if (spd >= 15) {
-                        cls   = 'speed-normal';  // hijau — normal
-                        label = '🟢';
+                    const lowVal = getLowThreshold();
+                    const highVal = getHighThreshold();
+                    if (spd > highVal) {
+                        cls = 'speed-high';
+                    } else if (spd >= lowVal) {
+                        cls = 'speed-normal';
                     } else if (spd >= 0.1) {
-                        cls   = 'speed-low';     // biru — lambat
-                        label = '🔵';
+                        cls = 'speed-low';
                     } else {
-                        cls   = 'speed-normal';
-                        label = '';
+                        cls = 'speed-normal';
                     }
                     const displaySpd = (spd % 1 !== 0) ? spd.toFixed(2) : spd;
                     return `<span class="speed-badge ${cls}">${displaySpd} Km/h</span>`;
@@ -1035,6 +1093,8 @@ $(function() {
             start_date: $('#filterDate').val(),
             end_date: $('#filterDate').val(),
             speed_filter: activeSpeedFilter,
+            low_threshold: getLowThreshold(),
+            high_threshold: getHighThreshold(),
             location: $('#locationFilter').val(),
             series: $('#seriesFilter').val(),
             _token: $('meta[name="csrf-token"]').attr('content')
@@ -1149,6 +1209,39 @@ $(function() {
         $(this).addClass('active-high');
         $('#btnLowSpeed').removeClass('active-low');
         reloadTableNow();
+    });
+
+    let lastLoadedLow = getLowThreshold();
+    let lastLoadedHigh = getHighThreshold();
+    let thresholdTimer = null;
+
+    function applyThresholdChange(forceImmediate = false) {
+        const curLow = getLowThreshold();
+        const curHigh = getHighThreshold();
+        syncThresholdLabels();
+        if (curLow === lastLoadedLow && curHigh === lastLoadedHigh) return;
+
+        if (thresholdTimer) clearTimeout(thresholdTimer);
+        if (forceImmediate) {
+            lastLoadedLow = curLow;
+            lastLoadedHigh = curHigh;
+            reloadTableNow();
+        } else {
+            thresholdTimer = setTimeout(function() {
+                lastLoadedLow = getLowThreshold();
+                lastLoadedHigh = getHighThreshold();
+                reloadTableNow();
+            }, 450);
+        }
+    }
+
+    $('#lowSpeedThreshold, #highSpeedThreshold').on('input', function() {
+        applyThresholdChange(false);
+    }).on('change blur', function() {
+        const isLow = this.id === 'lowSpeedThreshold';
+        const val = isLow ? getLowThreshold() : getHighThreshold();
+        $(this).val(val);
+        applyThresholdChange(true);
     });
 });
 </script>

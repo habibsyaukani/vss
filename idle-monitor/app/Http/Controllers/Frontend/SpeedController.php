@@ -91,32 +91,17 @@ class SpeedController extends Controller
             }
         }
 
-        // ⚡ Scoped, scalable deduplication subquery — scoped by request date & device filters
-        // to avoid scanning all 30+ million rows on production DB
-        $dedupSub = DB::table('gps_tracks_raw')
-            ->select(DB::raw('MAX(id) as max_id'));
-
-        if ($request->filled('start_date')) {
-            $dedupSub->where('gps_time', '>=', $request->start_date . ' 00:00:00');
-        } else {
-            $dedupSub->where('gps_time', '>=', now()->startOfDay());
-        }
-        if ($request->filled('end_date')) {
-            $dedupSub->where('gps_time', '<=', $request->end_date . ' 23:59:59');
-        }
-
-        if (!empty($uniqueCleanIds) && ($deviceMap->isEmpty() || count($uniqueCleanIds) < $deviceMap->count())) {
-            $dedupSub->whereIn('device_id', $uniqueCleanIds);
-        }
-
-        if ($filteredDevices) {
-            $dedupSub->whereIn('device_id', $filteredDevices->pluck('device_id')->toArray());
-        }
-
-        $dedupSub->groupBy('device_id', 'gps_time');
-
+        // ⚡ NOT EXISTS dedup: keeps only the row with the largest id
+        // for each (device_id, gps_time) combination — faster than MAX+GROUP BY+JOIN
+        // on large tables with existing (device_id, gps_time) index.
         $query = GpsTrackRaw::query()
-            ->joinSub($dedupSub, 'dedup', 'gps_tracks_raw.id', '=', 'dedup.max_id')
+            ->whereNotExists(function ($sub) {
+                $sub->select(DB::raw(1))
+                    ->from('gps_tracks_raw as d')
+                    ->whereColumn('d.device_id', 'gps_tracks_raw.device_id')
+                    ->whereColumn('d.gps_time', 'gps_tracks_raw.gps_time')
+                    ->whereColumn('d.id', '>', 'gps_tracks_raw.id');
+            })
             ->select(
                 'gps_tracks_raw.id',
                 'gps_tracks_raw.device_id',
@@ -124,7 +109,7 @@ class SpeedController extends Controller
                 'gps_tracks_raw.longitude',
                 'gps_tracks_raw.latitude',
                 'gps_tracks_raw.altitude',
-                'gps_tracks_raw.speed',
+                DB::raw('COALESCE(gps_tracks_raw.speed_decimal, gps_tracks_raw.speed) as speed'),
                 'gps_tracks_raw.direction',
                 'gps_tracks_raw.satellites',
                 'gps_tracks_raw.gps_time',
@@ -140,10 +125,10 @@ class SpeedController extends Controller
             $query->whereIn('gps_tracks_raw.device_id', $filteredDevices->pluck('device_id')->toArray());
         }
         if ($request->filled('min_speed')) {
-            $query->where('gps_tracks_raw.speed', '>=', $request->min_speed);
+            $query->where(DB::raw('COALESCE(gps_tracks_raw.speed_decimal, gps_tracks_raw.speed)'), '>=', $request->min_speed);
         }
         if ($request->filled('max_speed')) {
-            $query->where('gps_tracks_raw.speed', '<=', $request->max_speed);
+            $query->where(DB::raw('COALESCE(gps_tracks_raw.speed_decimal, gps_tracks_raw.speed)'), '<=', $request->max_speed);
         }
         if ($request->filled('overspeed') && $request->overspeed == '1') {
             $query->where('gps_tracks_raw.over_speed', 1);
@@ -159,22 +144,38 @@ class SpeedController extends Controller
         if ($request->filled('end_date')) {
             $query->where('gps_tracks_raw.gps_time', '<=', $request->end_date . ' 23:59:59');
         }
+        $lowThreshold = (float) $request->input('low_threshold', 15);
+        $highThreshold = (float) $request->input('high_threshold', 43);
+        if ($lowThreshold <= 0 || $lowThreshold > 200) {
+            $lowThreshold = 15.0;
+        }
+        if ($highThreshold <= 0 || $highThreshold > 250) {
+            $highThreshold = 43.0;
+        }
+
         if ($request->filled('speed_filter')) {
             switch ($request->speed_filter) {
                 case 'low':
-                    $query->where('gps_tracks_raw.speed', '>', 0)->where('gps_tracks_raw.speed', '<', 15);
+                    // LOW: 0 < speed < $lowThreshold (default 15)
+                    $query->where(DB::raw('COALESCE(gps_tracks_raw.speed_decimal, gps_tracks_raw.speed)'), '>', 0)
+                          ->where(DB::raw('COALESCE(gps_tracks_raw.speed_decimal, gps_tracks_raw.speed)'), '<', $lowThreshold);
                     break;
                 case 'high':
-                    $query->where('gps_tracks_raw.speed', '>=', 15);
+                    // HIGH: speed > $highThreshold (default 43)
+                    $query->where(
+                        DB::raw('COALESCE(gps_tracks_raw.speed_decimal, gps_tracks_raw.speed)'),
+                        '>',
+                        $highThreshold
+                    );
                     break;
                 case 'all':
                     break;
                 default:
-                    $query->where('gps_tracks_raw.speed', '>', 0);
+                    $query->where(DB::raw('COALESCE(gps_tracks_raw.speed_decimal, gps_tracks_raw.speed)'), '>', 0);
                     break;
             }
         } else {
-            $query->where('gps_tracks_raw.speed', '>', 0);
+            $query->where(DB::raw('COALESCE(gps_tracks_raw.speed_decimal, gps_tracks_raw.speed)'), '>', 0);
         }
 
         // ⚡ Validate DataTables pagination parameters
@@ -185,8 +186,9 @@ class SpeedController extends Controller
 
         $fetchLimit = $length + 1;
 
-        // ⚡ Order by gps_time DESC
-        $query->orderBy('gps_time', 'desc');
+        // ⚡ Deterministic ordering: gps_time DESC then id DESC
+        $query->orderBy('gps_time', 'desc')
+              ->orderBy('id', 'desc');
 
         // ⚡ Over-fetch data: fetch $length + 1 rows
         $rawItems = $query->offset($start)->limit($fetchLimit)->get();
@@ -238,7 +240,8 @@ class SpeedController extends Controller
         ]);
 
         $filters = $request->only([
-            'start_date', 'end_date', 'speed_filter', 'location', 'series', 'device_ids', 'selected_ids'
+            'start_date', 'end_date', 'speed_filter', 'low_threshold', 'high_threshold',
+            'location', 'series', 'device_ids', 'selected_ids'
         ]);
 
         if (is_string($filters['selected_ids'] ?? null)) {
