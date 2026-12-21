@@ -41,17 +41,6 @@ Route::middleware(['auth', 'fleet_manager', 'single_session'])->prefix('')->name
     Route::post('/speed-performance/fleet-settings/copy', [App\Http\Controllers\Frontend\SpeedPerformanceController::class, 'copyFleetSettings'])->name('speed-performance.fleet-settings.copy');
     Route::delete('/speed-performance/fleet-settings/{id}', [App\Http\Controllers\Frontend\SpeedPerformanceController::class, 'deleteFleetSetting'])->name('speed-performance.fleet-settings.delete');
     Route::post('/speed-performance/fleet-thresholds', [App\Http\Controllers\Frontend\SpeedPerformanceController::class, 'saveFleetThresholds'])->name('speed-performance.fleet-thresholds.save');
-
-    // Fleet Tracking & Ritasi Produksi (khusus Administrator)
-    Route::middleware('admin')->group(function () {
-        Route::get('/fleet-tracking', [App\Http\Controllers\Frontend\FleetTrackingController::class, 'index'])->name('fleet-tracking.index');
-        Route::get('/fleet-tracking/dashboard', [App\Http\Controllers\Frontend\FleetTrackingController::class, 'dashboard'])->name('fleet-tracking.dashboard');
-        Route::get('/fleet-tracking/live-positions', [App\Http\Controllers\Frontend\FleetTrackingController::class, 'livePositions'])->name('fleet-tracking.live-positions');
-        Route::post('/fleet-tracking/upload-mine-plan', [App\Http\Controllers\Frontend\FleetTrackingController::class, 'uploadMinePlan'])->name('fleet-tracking.mine-plan.upload');
-        Route::get('/fleet-tracking/mine-plan/{id}', [App\Http\Controllers\Frontend\FleetTrackingController::class, 'serveMinePlanFile'])->name('fleet-tracking.mine-plan.file');
-        Route::get('/fleet-tracking/trips/{exca}', [App\Http\Controllers\Frontend\FleetTrackingController::class, 'trips'])->name('fleet-tracking.trips');
-        Route::get('/fleet-tracking/export', [App\Http\Controllers\Frontend\FleetTrackingController::class, 'export'])->name('fleet-tracking.export');
-    });
     
     // Device Management (Read-only) - Hidden, accessible via direct URL only
     Route::get('/device', [DeviceController::class, 'index'])->name('device.index');

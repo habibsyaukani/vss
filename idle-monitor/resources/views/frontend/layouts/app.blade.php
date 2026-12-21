@@ -342,11 +342,6 @@
             <a href="{{ route('frontend.speed-performance.index') }}" class="{{ Route::currentRouteName() === 'frontend.speed-performance.index' ? 'active' : '' }}">
                 <i class="fas fa-chart-line"></i> Speed Performance
             </a>
-            @if(auth()->check() && auth()->user()->isAdmin())
-                <a href="{{ route('frontend.fleet-tracking.index') }}" class="{{ str_contains(Route::currentRouteName() ?? '', 'fleet-tracking') ? 'active' : '' }}">
-                    <i class="fas fa-map-marked-alt"></i> Fleet Tracking
-                </a>
-            @endif
         </div>
 
         <!-- Right Side -->

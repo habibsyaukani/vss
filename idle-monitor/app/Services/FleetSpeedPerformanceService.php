@@ -74,9 +74,6 @@ class FleetSpeedPerformanceService
     {
         $nextVersion = ((int) Cache::get(self::CACHE_VERSION_KEY, 1)) + 1;
         Cache::forever(self::CACHE_VERSION_KEY, $nextVersion);
-
-        $ftNextVersion = ((int) Cache::get(FleetTrackingService::CACHE_VERSION_KEY, 1)) + 1;
-        Cache::forever(FleetTrackingService::CACHE_VERSION_KEY, $ftNextVersion);
     }
 
     /**

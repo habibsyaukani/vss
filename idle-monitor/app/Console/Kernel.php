@@ -79,13 +79,6 @@ class Kernel extends ConsoleKernel
             ->runInBackground()
             ->description('Pull Howen GPS track data (real-time, last 1 hour)');
 
-        // ✅ FLEET TRACKING RITASI: Real-time unit trip & cluster processor (every 3 minutes)
-        $schedule->command('ritasi:process')
-            ->everyThreeMinutes()
-            ->withoutOverlapping(5)
-            ->runInBackground()
-            ->description('Process unit-level ritasi trips and real-time fleet clusters');
-
         // 📊 DATA AGGREGATION & CLEANUP
         // ========================================
 
