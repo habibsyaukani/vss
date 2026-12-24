@@ -14,7 +14,7 @@ class HowenAlarmService
     private $client;
     private $apiUrl;
     private $authService;
-    private const REQUEST_DELAY_MS = 1000; // 1000ms (1s) delay between requests — aman dari rate limit
+    private const REQUEST_DELAY_MS = 1500; // 1500ms (1.5s) delay between requests — aman dari rate limit 10129
 
     public function __construct()
     {

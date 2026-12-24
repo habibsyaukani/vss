@@ -38,14 +38,14 @@ class Kernel extends ConsoleKernel
         // 🚨 ALARM DATA PULL (REAL-TIME)
         // ========================================
         
-        // ✅ HOWEN: Pull recent 20 minutes of alarms every 3 minutes (~2-3 pages, avoids 10129 rate limit)
+        // ✅ HOWEN: Pull alarm data every 5 minutes (last 45 minutes — ~5-6 pages agar tidak kena 10129)
         $schedule->command('howen:pull-alarms-realtime', [
-            '--minutes' => 20,
+            '--minutes' => 45,
         ])
-            ->everyThreeMinutes()
+            ->everyFiveMinutes()
             ->withoutOverlapping(5)
             ->runInBackground()
-            ->description('Pull Howen alarm data (real-time, last 20 minutes)');
+            ->description('Pull Howen alarm data (real-time, last 45 minutes)');
 
         // ✅ HOWEN: Process idle alarms every 3 minutes
         $schedule->command('howen:process-idle-alarms')
@@ -81,13 +81,12 @@ class Kernel extends ConsoleKernel
             ->runInBackground()
             ->description('Pull Tracksolid geofence logs into geofence_logs');
 
-        // ✅ BACKFILL: Howen WebSocket streams real-time GPS; keep REST backfill at 30-min off-minute schedule
-        // so it does not collide with howen:pull-alarms-realtime and trigger Howen 10129 rate limit.
+        // ✅ FALLBACK REST: Pull Howen GPS tracks every 10 minutes offset +2m (WS sudah real-time, jeda agar tidak bentrok 10129 dengan alarm pull)
         $schedule->command('vss:pull-gps-tracks --hours=1 --howen-only')
-            ->cron('16,46 * * * *')
+            ->cron('2,12,22,32,42,52 * * * *')
             ->withoutOverlapping(10)
             ->runInBackground()
-            ->description('Backfill Howen GPS track data every 30 minutes');
+            ->description('Pull Howen GPS track data fallback (every 10 minutes, offset +2m)');
 
         // 📊 DATA AGGREGATION & CLEANUP
         // ========================================
