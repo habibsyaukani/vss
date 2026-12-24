@@ -89,35 +89,46 @@ class TracksolidApiService
     }
 
     /**
-     * Get access token (from cache or API)
+     * Get access token (from cache or API, with lock to avoid concurrent token calls)
      */
     public function getAccessToken(): ?string
     {
-        // Check if token exists in cache
         if (Cache::has('tracksolid_access_token')) {
             return Cache::get('tracksolid_access_token');
         }
 
-        // If not, request a new one
-        $response = $this->callApi('jimi.oauth.token.get', [
-            'user_id' => $this->username,
-            'user_pwd_md5' => strtolower($this->passwordMd5),
-            'expires_in' => 7200,
-        ]);
+        $fetchToken = function (): ?string {
+            if (Cache::has('tracksolid_access_token')) {
+                return Cache::get('tracksolid_access_token');
+            }
 
-        if ($response['success'] && isset($response['result']['accessToken'])) {
-            $token = $response['result']['accessToken'];
-            $expiresIn = (int) ($response['result']['expiresIn'] ?? 7200);
-            
-            // Cache the token (subtract 60 seconds to be safe before expiration)
-            $safeTtl = max(60, $expiresIn - 60);
-            Cache::put('tracksolid_access_token', $token, $safeTtl);
-            
-            return $token;
+            $response = $this->callApi('jimi.oauth.token.get', [
+                'user_id' => $this->username,
+                'user_pwd_md5' => strtolower($this->passwordMd5),
+                'expires_in' => 7200,
+            ]);
+
+            if ($response['success'] && isset($response['result']['accessToken'])) {
+                $token = $response['result']['accessToken'];
+                $expiresIn = (int) ($response['result']['expiresIn'] ?? 7200);
+                $safeTtl = max(60, $expiresIn - 60);
+                Cache::put('tracksolid_access_token', $token, $safeTtl);
+                return $token;
+            }
+
+            Log::error('[Tracksolid API] Failed to obtain access token.', [
+                'message' => $response['message'] ?? null,
+                'code'    => $response['code'] ?? null,
+            ]);
+            return null;
+        };
+
+        try {
+            return Cache::lock('tracksolid_access_token_lock', 10)->block(6, $fetchToken);
+        } catch (\Throwable $e) {
+            usleep(300000);
+            return $fetchToken();
         }
-
-        Log::error("[Tracksolid API] Failed to obtain access token.");
-        return null;
     }
 
     /**

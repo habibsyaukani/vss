@@ -49,12 +49,10 @@ class PullTracksolidTracksCommand extends Command
                 return 1;
             }
         } else {
-            // Pull only Tracksolid devices (15-digit IMEI / >= 800000000000000), skip Howen units
+            // Pull only Tracksolid devices (15+ digit numeric IMEI), skip Howen units
             $devices = Device::whereIn('status', ['active', '1', 1])
-                             ->where(function ($q) {
-                                 $q->whereRaw('LENGTH(device_id) >= 15')
-                                   ->orWhere('device_id', '>=', '800000000000000');
-                             })
+                             ->whereRaw('LENGTH(device_id) >= 15')
+                             ->whereRaw("device_id REGEXP '^[0-9]{15,}$'")
                              ->get();
             $this->info("Found {$devices->count()} active Tracksolid devices.");
         }

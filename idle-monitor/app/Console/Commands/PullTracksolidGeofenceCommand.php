@@ -28,13 +28,17 @@ class PullTracksolidGeofenceCommand extends Command
         if ($imeiArg) {
             $imeis = [$imeiArg];
         } else {
+            // Gunakan panjang digit >= 15 (IMEI Tracksolid murni); JANGAN pakai perbandingan string '>= 800...'
+            // karena ID Howen 8-10 digit yang diawali '8' atau '9' ikut cocok secara alfabetis.
             $imeis = Device::whereIn('status', ['active', '1', 1])
-                ->where(function ($q) {
-                    $q->whereRaw('LENGTH(device_id) >= 15')
-                        ->orWhere('device_id', '>=', '800000000000000');
-                })
+                ->whereRaw('LENGTH(device_id) >= 15')
+                ->whereRaw("device_id REGEXP '^[0-9]{15,}$'")
                 ->get(['device_id', 'imei'])
-                ->map(fn ($d) => trim((string) ($d->imei ?: $d->device_id)))
+                ->map(function ($d) {
+                    $imei = trim((string) ($d->imei ?? ''));
+                    $devId = trim((string) $d->device_id);
+                    return (preg_match('/^[0-9]{15,}$/', $imei) === 1) ? $imei : $devId;
+                })
                 ->filter()
                 ->unique()
                 ->values()
@@ -51,11 +55,33 @@ class PullTracksolidGeofenceCommand extends Command
 
         foreach (array_chunk($imeis, 50) as $chunk) {
             $stats = $telemetryService->syncTracksolidGeofence(implode(',', $chunk), $beginStr, $endStr);
+            $errors = $stats['errors'] ?? [];
+
+            // Jika batch 50 ditolak karena ada 1+ IMEI bukan milik akun Tracksolid ini,
+            // pecah menjadi per-unit agar unit lain yang valid tetap tertarik geofence-nya.
+            $hasAlienDeviceErr = collect($errors)->contains(
+                fn ($e) => str_contains((string) $e, '存在不是对应用户下的设备') || str_contains(strtolower((string) $e), 'not belong')
+            );
+
+            if ($hasAlienDeviceErr && count($chunk) > 1) {
+                $this->warn('Batch 50 berisi unit di luar akun Tracksolid; fallback tarik per-unit...');
+                foreach ($chunk as $singleImei) {
+                    $singleStats = $telemetryService->syncTracksolidGeofence($singleImei, $beginStr, $endStr);
+                    $totalFetched += $singleStats['total_fetched'] ?? 0;
+                    $totalInserted += $singleStats['total_inserted'] ?? 0;
+                    if (!empty($singleStats['errors'])) {
+                        $this->warn("Skip/Warn IMEI {$singleImei}: " . implode('; ', $singleStats['errors']));
+                    }
+                    usleep(120000);
+                }
+                continue;
+            }
+
             $totalFetched += $stats['total_fetched'] ?? 0;
             $totalInserted += $stats['total_inserted'] ?? 0;
 
-            if (!empty($stats['errors'])) {
-                foreach ($stats['errors'] as $err) {
+            if (!empty($errors)) {
+                foreach ($errors as $err) {
                     $this->warn("Geofence batch warning: {$err}");
                 }
             }
