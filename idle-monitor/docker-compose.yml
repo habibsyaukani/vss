@@ -43,6 +43,8 @@ services:
     image: mysql:8.0
     container_name: idle-monitor-mysql
     restart: unless-stopped
+    ports:
+      - "127.0.0.1:3306:3306" # Bind khusus localhost agar G-FAST bisa SELECT read-only secara lokal
     environment:
       MYSQL_DATABASE: ${DB_DATABASE:-vss}
       MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-root}

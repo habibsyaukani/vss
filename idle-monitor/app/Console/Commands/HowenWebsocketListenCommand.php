@@ -6,6 +6,7 @@ use Illuminate\Console\Command;
 use React\EventLoop\Loop;
 use Ratchet\Client\Connector;
 use Ratchet\Client\WebSocket;
+use App\Services\UnifiedTelemetryService;
 use App\Services\VssAuthService;
 use App\Models\GpsTrack;
 use App\Models\IdleAlarm;
@@ -339,6 +340,7 @@ class HowenWebsocketListenCommand extends Command
                     'gps_time'      => $gpsTimeStr,
                     'report_time'   => $gpsTimeStr,
                     'is_later'      => 0,
+                    'source'        => 'howen_ws',
                 ]);
             }
 
@@ -469,6 +471,23 @@ class HowenWebsocketListenCommand extends Command
             }
 
             Log::info("[HowenWS] Alarm ec={$ec} ({$alarmTypeName}) device {$deviceId} disimpan.");
+
+            // Teruskan seluruh alarm 80004 ke tabel terpadu alarm_events (+ geofence_logs bila terkait area/fence)
+            app(UnifiedTelemetryService::class)->recordAlarmEvents([[
+                'device_id'   => (string) $deviceId,
+                'device_name' => $deviceName,
+                'ec'          => (string) $ec,
+                'alarm_name'  => $alarmTypeName,
+                'event_time'  => $startTimeWita ?? now($appTz)->toDateTimeString(),
+                'end_time'    => $endTimeWita,
+                'lat'         => $lat ?: null,
+                'lon'         => $lon ?: null,
+                'speed'       => (float) ($loc['speed'] ?? 0),
+                'acc_state'   => isset($payload['basic']['key']) ? (int) $payload['basic']['key'] : null,
+                'duration'    => $durationSeconds,
+                'source'      => 'howen_ws',
+                'raw_json'    => $payload,
+            ]]);
 
         } catch (\Exception $e) {
             Log::error("[HowenWS] Alarm save error for {$deviceId}: " . $e->getMessage(), [

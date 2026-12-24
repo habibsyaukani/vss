@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use App\Models\IdleAlarm;
+use App\Services\UnifiedTelemetryService;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
 
@@ -29,6 +30,25 @@ class TracksolidWebhookController extends Controller
             $data = is_string($dataStr) ? json_decode($dataStr, true) : $dataStr;
 
             if ($data && isset($data['alarmType'])) {
+                $imei = (string) ($data['imei'] ?? '');
+                if ($imei !== '') {
+                    $alarmTimeUtc = $data['alarmTime'] ?? now();
+                    $eventTime = Carbon::parse($alarmTimeUtc, 'UTC')->setTimezone('Asia/Makassar')->format('Y-m-d H:i:s');
+                    app(UnifiedTelemetryService::class)->recordAlarmEvents([[
+                        'device_id'   => $imei,
+                        'device_name' => $data['deviceName'] ?? $imei,
+                        'ec'          => (string) $data['alarmType'],
+                        'alarm_name'  => $data['alarmName'] ?? (string) $data['alarmType'],
+                        'event_time'  => $eventTime,
+                        'lat'         => $data['lat'] ?? null,
+                        'lon'         => $data['lng'] ?? null,
+                        'speed'       => isset($data['gpsSpeed']) ? (float) $data['gpsSpeed'] : null,
+                        'fence_name'  => $data['fenceName'] ?? null,
+                        'source'      => 'tracksolid_webhook',
+                        'raw_json'    => $data,
+                    ]]);
+                }
+
                 // stayAlertOn = Idling, stayAlert = Parking
                 if ($data['alarmType'] === 'stayAlertOn' || $data['alarmType'] === 'stayAlert') {
                     $this->processIdleAlarm($data);

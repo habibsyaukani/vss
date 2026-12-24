@@ -51,10 +51,11 @@ class TracksolidTrackService
         $stats['total_fetched'] = count($tracks);
         $device = Device::where('imei', $imei)->orWhere('device_id', $imei)->first();
         $deviceName = $device ? $device->device_name : $imei;
+        $canonicalDeviceId = ($device && !empty($device->device_id)) ? (string) $device->device_id : $imei;
 
         $insertData = [];
 
-        $flushInsert = function () use (&$insertData, &$stats, $imei) {
+        $flushInsert = function () use (&$insertData, &$stats, $canonicalDeviceId) {
             if (empty($insertData)) {
                 return;
             }
@@ -63,7 +64,7 @@ class TracksolidTrackService
             $gpsTimes = array_keys($insertData);
 
             $existingTimes = DB::table('gps_tracks_raw')
-                ->where('device_id', $imei)
+                ->where('device_id', $canonicalDeviceId)
                 ->whereIn('gps_time', $gpsTimes)
                 ->pluck('gps_time')
                 ->all();
@@ -96,9 +97,9 @@ class TracksolidTrackService
 
                 // Prepare data for batch insert
                 $insertData[$gpsTime] = [
-                    'device_id'        => $imei,
+                    'device_id'        => $canonicalDeviceId,
                     'device_name'      => $deviceName,
-                    'guid'             => Str::uuid()->toString(),
+                    'guid'             => 'ts_' . md5($canonicalDeviceId . '_' . $gpsTime),
                     'latitude'         => $track['lat'] ?? null,
                     'longitude'        => $track['lng'] ?? null,
                     'speed'            => isset($track['gpsSpeed']) ? (float) $track['gpsSpeed'] : 0,
@@ -108,6 +109,7 @@ class TracksolidTrackService
                     'acc_state'        => (isset($track['accStatus']) && $track['accStatus'] === 'ON') ? 1 : 0,
                     'gps_time'         => $gpsTime,
                     'report_time'      => $gpsTime, // Fallback to gps_time since report_time might not be in track list
+                    'source'           => 'tracksolid',
                     'created_at'       => Carbon::now(),
                     'updated_at'       => Carbon::now(),
                 ];

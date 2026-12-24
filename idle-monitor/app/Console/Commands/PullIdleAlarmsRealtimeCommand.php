@@ -7,6 +7,7 @@ use App\Jobs\ProcessIdleAlarmJob;
 use App\Models\SystemSetting;
 use App\Models\AlarmRaw;
 use App\Models\IdleAlarm;
+use App\Services\UnifiedTelemetryService;
 use Illuminate\Support\Facades\Log;
 use Carbon\Carbon;
 
@@ -57,17 +58,43 @@ class PullIdleAlarmsRealtimeCommand extends Command
 
             $this->info("   ✅ Fetched " . count($allAlarms) . " records");
 
-            // Store to alarm_raw
+            // Store to alarm_raw & unified alarm_events (+ geofence_logs bila terkait fence/area)
             $inserted = 0;
+            $unifiedBatch = [];
             foreach ($allAlarms as $alarm) {
-                $deviceId = $alarm['deviceguid'] ?? $alarm['deviceID'] ?? $alarm['deviceId'] ?? $alarm['device_id'] ?? null;
+                $mapped = $this->mapAlarmData($alarm);
+                $deviceId = $mapped['device_id'] ?? ($alarm['deviceguid'] ?? $alarm['deviceID'] ?? $alarm['deviceId'] ?? $alarm['device_id'] ?? null);
                 if (!$deviceId) continue;
 
                 AlarmRaw::updateOrCreate(
                     ['guid' => $alarm['guid'] ?? uniqid()],
-                    $this->mapAlarmData($alarm)
+                    $mapped
                 );
                 $inserted++;
+
+                $gpsParts = !empty($mapped['start_gps']) && str_contains((string) $mapped['start_gps'], ',')
+                    ? explode(',', (string) $mapped['start_gps'])
+                    : [null, null];
+
+                $unifiedBatch[] = [
+                    'device_id'   => (string) $deviceId,
+                    'device_name' => $mapped['device_name'] ?? null,
+                    'ec'          => (string) ($mapped['alarm_type'] ?? '0'),
+                    'alarm_name'  => $alarm['alarmTypeName'] ?? ($alarm['alarmtypeStr'] ?? ('Alarm-' . ($mapped['alarm_type'] ?? '0'))),
+                    'event_time'  => $mapped['start_time'],
+                    'end_time'    => $mapped['end_time'],
+                    'lat'         => is_numeric($gpsParts[1] ?? null) ? (float) $gpsParts[1] : null,
+                    'lon'         => is_numeric($gpsParts[0] ?? null) ? (float) $gpsParts[0] : null,
+                    'speed'       => $mapped['start_speed'] ?? null,
+                    'duration'    => (int) ($mapped['duration_seconds'] ?? 0),
+                    'detail'      => $mapped['alarm_value'] ?? null,
+                    'source'      => 'howen_rest',
+                    'raw_json'    => $alarm,
+                ];
+            }
+
+            if (!empty($unifiedBatch)) {
+                app(UnifiedTelemetryService::class)->recordAlarmEvents($unifiedBatch);
             }
 
             $this->info("   💾 Stored {$inserted} records to alarm_raw");
@@ -133,7 +160,19 @@ class PullIdleAlarmsRealtimeCommand extends Command
         $alarmState = $alarm['alarmState'] ?? $alarm['alarmstate'] ?? $alarm['alarm_state'] ?? 0;
 
         $appTz = config('app.timezone', 'Asia/Makassar');
-        $toAppTz = function($timeStr) use ($appTz) {
+
+        // MDVR Device Event Timestamp (already WITA / UTC+8)
+        $parseDeviceWita = function($timeStr) use ($appTz) {
+            if (empty($timeStr)) return null;
+            try {
+                return \Carbon\Carbon::parse($timeStr, $appTz)->toDateTimeString();
+            } catch (\Exception $e) {
+                return $timeStr;
+            }
+        };
+
+        // Howen CMS Server Log Timestamp (WIB / UTC+7 -> convert to WITA / UTC+8)
+        $parseHowenServerWib = function($timeStr) use ($appTz) {
             if (empty($timeStr)) return null;
             try {
                 return \Carbon\Carbon::parse($timeStr, 'Asia/Jakarta')
@@ -146,11 +185,11 @@ class PullIdleAlarmsRealtimeCommand extends Command
 
         $rawStartTime  = $alarm['createtime'] ?? $alarm['startAlarmTimeStr'] ?? $alarm['start_time'] ?? null;
         $rawEndTime    = $alarm['endTime']    ?? $alarm['endAlarmTimeStr']   ?? $alarm['end_time']   ?? null;
-        $rawReportTime = $alarm['reportTime'] ?? $alarm['report_time']       ?? $rawStartTime        ?? now()->toDateTimeString();
+        $rawReportTime = $alarm['reportTime'] ?? $alarm['report_time']       ?? null;
 
-        $startTime  = $toAppTz($rawStartTime);
-        $endTime    = $toAppTz($rawEndTime);
-        $reportTime = $toAppTz($rawReportTime);
+        $startTime  = $parseDeviceWita($rawStartTime);
+        $endTime    = $parseDeviceWita($rawEndTime);
+        $reportTime = $rawReportTime ? $parseHowenServerWib($rawReportTime) : $startTime;
 
         // If end_time is empty, calculate end_time from start_time + duration
         if (empty($endTime) && !empty($startTime) && $duration > 0) {

@@ -49,12 +49,14 @@ class PullTracksolidTracksCommand extends Command
                 return 1;
             }
         } else {
-            // Pull for all active devices
-            $devices = Device::where('status', 'active')
-                             ->whereNotNull('imei')
-                             ->where('imei', '!=', '')
+            // Pull only Tracksolid devices (15-digit IMEI / >= 800000000000000), skip Howen units
+            $devices = Device::whereIn('status', ['active', '1', 1])
+                             ->where(function ($q) {
+                                 $q->whereRaw('LENGTH(device_id) >= 15')
+                                   ->orWhere('device_id', '>=', '800000000000000');
+                             })
                              ->get();
-            $this->info("Found {$devices->count()} active devices.");
+            $this->info("Found {$devices->count()} active Tracksolid devices.");
         }
 
         $totalFetched = 0;
@@ -64,9 +66,14 @@ class PullTracksolidTracksCommand extends Command
         $bar->start();
 
         foreach ($devices as $device) {
-            $this->info("\nProcessing Device: {$device->device_name} ({$device->imei})");
+            $targetImei = trim((string) ($device->imei ?: $device->device_id));
+            if ($targetImei === '') {
+                $bar->advance();
+                continue;
+            }
+            $this->info("\nProcessing Device: {$device->device_name} ({$targetImei})");
             
-            $stats = $trackService->syncTracks($device->imei, $beginTimeStr, $endTimeStr);
+            $stats = $trackService->syncTracks($targetImei, $beginTimeStr, $endTimeStr);
             
             $totalFetched += $stats['total_fetched'];
             $totalInserted += $stats['total_inserted'];

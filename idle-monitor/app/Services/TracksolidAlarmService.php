@@ -52,6 +52,7 @@ class TracksolidAlarmService
         }
 
         $stats['total_fetched'] = count($alarms);
+        $unifiedBatch = [];
 
         foreach ($alarms as $alarm) {
             try {
@@ -94,10 +95,29 @@ class TracksolidAlarmService
                     $stats['total_inserted']++;
                 }
 
+                $unifiedBatch[] = [
+                    'device_id'   => (string) $alarmImei,
+                    'device_name' => $alarm['deviceName'] ?? $alarmImei,
+                    'ec'          => 'stayAlert',
+                    'alarm_name'  => 'Idling / Parking',
+                    'event_time'  => $parsedStartingTime,
+                    'end_time'    => Carbon::parse($alarm['endTime'] ?? $alertTime)->setTimezone('Asia/Makassar')->format('Y-m-d H:i:s'),
+                    'lat'         => $alarm['lat'] ?? null,
+                    'lon'         => $alarm['lng'] ?? null,
+                    'acc_state'   => 1,
+                    'duration'    => (int) ($alarm['durSecond'] ?? 0),
+                    'source'      => 'tracksolid_rest',
+                    'raw_json'    => $alarm,
+                ];
+
             } catch (\Exception $e) {
                 Log::error("[Tracksolid Alarm Sync] Error saving idling for IMEI {$imei}: " . $e->getMessage());
                 $stats['errors'][] = "IMEI {$imei}: " . $e->getMessage();
             }
+        }
+
+        if (!empty($unifiedBatch)) {
+            app(UnifiedTelemetryService::class)->recordAlarmEvents($unifiedBatch);
         }
 
         return $stats;

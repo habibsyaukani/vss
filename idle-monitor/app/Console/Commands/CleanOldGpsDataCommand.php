@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 class CleanOldGpsDataCommand extends Command
 {
@@ -55,10 +56,37 @@ class CleanOldGpsDataCommand extends Command
         } while ($deleted > 0);
         
         $this->info("Successfully deleted {$deletedTracks} total rows from gps_tracks_raw.");
-        
+
+        $cutoffTs = $cutoffDate->timestamp;
+        $deletedAlarms = 0;
+        if (Schema::hasTable('alarm_events')) {
+            do {
+                $deleted = DB::table('alarm_events')
+                    ->where('t', '<', $cutoffTs)
+                    ->limit(5000)
+                    ->delete();
+                $deletedAlarms += $deleted;
+                if ($deleted > 0) usleep(300000);
+            } while ($deleted > 0);
+        }
+
+        $deletedGeofences = 0;
+        if (Schema::hasTable('geofence_logs')) {
+            do {
+                $deleted = DB::table('geofence_logs')
+                    ->where('enter_t', '<', $cutoffTs)
+                    ->limit(5000)
+                    ->delete();
+                $deletedGeofences += $deleted;
+                if ($deleted > 0) usleep(300000);
+            } while ($deleted > 0);
+        }
+
         Log::info("vss:clean-old-gps-data completed.", [
-            'cutoff_date' => $cutoffDate->toDateTimeString(),
-            'deleted_gps_tracks_raw' => $deletedTracks
+            'cutoff_date'            => $cutoffDate->toDateTimeString(),
+            'deleted_gps_tracks_raw' => $deletedTracks,
+            'deleted_alarm_events'   => $deletedAlarms,
+            'deleted_geofence_logs'  => $deletedGeofences,
         ]);
 
         return 0;

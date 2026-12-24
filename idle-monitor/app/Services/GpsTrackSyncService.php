@@ -525,6 +525,7 @@ class GpsTrackSyncService
                                     ? json_encode($item['tempeAndHumidity'])
                                     : null,
             'is_later'         => (int) ($item['isLater'] ?? 0),
+            'source'           => 'howen_rest',
         ];
     }
 

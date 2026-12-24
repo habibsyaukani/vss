@@ -72,6 +72,15 @@ class Kernel extends ConsoleKernel
             ->runInBackground()
             ->description('Pull Tracksolid GPS track data (real-time, last 1 hour)');
 
+        // ✅ PRIMARY: Pull Tracksolid geofence reports every 5 minutes (last 2 hours)
+        $schedule->command('vss:pull-tracksolid-geofence', [
+            '--hours' => 2,
+        ])
+            ->everyFiveMinutes()
+            ->withoutOverlapping(5)
+            ->runInBackground()
+            ->description('Pull Tracksolid geofence logs into geofence_logs');
+
         // ✅ PRIMARY: Pull Howen GPS tracks every 3 minutes (last 1 hour)
         $schedule->command('vss:pull-gps-tracks --hours=1 --howen-only')
             ->everyThreeMinutes()

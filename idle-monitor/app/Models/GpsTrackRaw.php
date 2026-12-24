@@ -19,6 +19,7 @@ class GpsTrackRaw extends Model
         'latitude',
         'altitude',
         'speed',
+        'speed_decimal',
         'direction',
         'satellites',
         'precision',
@@ -43,6 +44,7 @@ class GpsTrackRaw extends Model
         'state_json',
         'tempe_humidity',
         'is_later',
+        'source',
         'is_processed',
     ];
 
@@ -50,6 +52,7 @@ class GpsTrackRaw extends Model
         'longitude' => 'decimal:7',
         'latitude' => 'decimal:7',
         'speed' => 'float',
+        'speed_decimal' => 'float',
         'gps_time' => 'datetime',
         'report_time' => 'datetime',
         'state_json' => 'array',
