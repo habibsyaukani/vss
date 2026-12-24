@@ -10,9 +10,10 @@ return new class extends Migration
     public function up(): void
     {
         // 1. Tambah kolom source pada gps_tracks_raw untuk membedakan howen_ws / howen_rest / tracksolid
+        // (Tanpa index pada source karena kardinalitas rendah & membangun index pada tabel jutaan baris memakan ~1 jam)
         if (Schema::hasTable('gps_tracks_raw') && !Schema::hasColumn('gps_tracks_raw', 'source')) {
             Schema::table('gps_tracks_raw', function (Blueprint $table) {
-                $table->string('source', 24)->nullable()->after('is_later')->index('idx_gps_tracks_raw_source');
+                $table->string('source', 24)->nullable()->after('is_later');
             });
         }
 
@@ -148,10 +149,16 @@ return new class extends Migration
         Schema::dropIfExists('alarm_events');
 
         if (Schema::hasTable('gps_tracks_raw') && Schema::hasColumn('gps_tracks_raw', 'source')) {
-            Schema::table('gps_tracks_raw', function (Blueprint $table) {
-                $table->dropIndex('idx_gps_tracks_raw_source');
+            $hasIdx = DB::getDriverName() === 'mysql'
+                ? !empty(DB::select("SHOW INDEX FROM gps_tracks_raw WHERE Key_name = 'idx_gps_tracks_raw_source'"))
+                : true;
+            Schema::table('gps_tracks_raw', function (Blueprint $table) use ($hasIdx) {
+                if ($hasIdx) {
+                    $table->dropIndex('idx_gps_tracks_raw_source');
+                }
                 $table->dropColumn('source');
             });
         }
     }
 };
+
