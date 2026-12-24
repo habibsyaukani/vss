@@ -14,25 +14,40 @@ use Carbon\Carbon;
 class PullIdleAlarmsRealtimeCommand extends Command
 {
     protected $signature = 'howen:pull-alarms-realtime 
-                            {--hours=24 : Look back hours (default: last 24 hours = 2 days)}';
+                            {--hours=24 : Look back hours (default: last 24 hours = 2 days)}
+                            {--minutes=0 : Look back minutes (overrides --hours when > 0)}
+                            {--begin= : Custom begin time WITA (YYYY-MM-DD HH:MM:SS)}
+                            {--end= : Custom end time WITA (YYYY-MM-DD HH:MM:SS)}';
     
-    protected $description = 'Pull real-time idle alarm data (last 24-48 hours) for always-fresh data';
+    protected $description = 'Pull real-time idle alarm data with minimal pages to avoid Howen 10129 rate limits';
 
     public function handle()
     {
         try {
-            $hours = (int)$this->option('hours') ?: 2;
-            
-            // ✅ FIX: Use exact N hours lookback, NOT startOfDay()
-            // startOfDay() was causing re-import of all day's data every 3 minutes
-            // Now we use precise timestamp: last N hours from now
-            $beginTime = now()->subHours($hours);
-            $endTime = now();
+            $minutes = (int) $this->option('minutes');
+            $hours = (int) $this->option('hours') ?: 2;
+            $customBegin = $this->option('begin');
+            $customEnd = $this->option('end');
+            $appTz = config('app.timezone', 'Asia/Makassar');
 
-            $this->info("🔄 Real-time pull (last {$hours} hours)");
+            if ($customBegin) {
+                $beginTime = Carbon::parse($customBegin, $appTz);
+                $endTime = $customEnd ? Carbon::parse($customEnd, $appTz) : now($appTz);
+                $windowLabel = 'custom range';
+            } elseif ($minutes > 0) {
+                $beginTime = now($appTz)->subMinutes($minutes);
+                $endTime = now($appTz);
+                $windowLabel = "last {$minutes} minutes";
+            } else {
+                $beginTime = now($appTz)->subHours($hours);
+                $endTime = now($appTz);
+                $windowLabel = "last {$hours} hours";
+            }
+
+            $this->info("🔄 Real-time pull ({$windowLabel})");
             $this->info("   Range: {$beginTime->format('Y-m-d H:i')} → {$endTime->format('Y-m-d H:i')}");
             Log::info("🔄 [REALTIME PULL] Started pulling alarms", [
-                'hours' => $hours,
+                'window' => $windowLabel,
                 'range' => "{$beginTime->format('Y-m-d H:i')} -> {$endTime->format('Y-m-d H:i')}"
             ]);
 

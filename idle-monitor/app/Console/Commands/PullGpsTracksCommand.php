@@ -64,7 +64,7 @@ class PullGpsTracksCommand extends Command
                 ->orderBy('device_name');
             
             if ($this->option('howen-only')) {
-                $devicesQuery->where('device_id', '<', '800000000000000');
+                $devicesQuery->whereRaw('LENGTH(device_id) < 15');
             }
             
             if ($deviceFilter !== 'all') {
