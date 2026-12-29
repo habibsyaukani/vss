@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\IdleAlarmController;
 use App\Http\Controllers\Api\HistoricalDataController;
+use App\Http\Controllers\Api\InternalVideoController;
 use App\Http\Controllers\GpsTrackController;
 
 /*
@@ -61,4 +62,9 @@ Route::middleware('auth:sanctum')->group(function () {
 
 // Tracksolid Real-time Webhook Push
 Route::post('/tracksolid/webhook', [\App\Http\Controllers\Api\TracksolidWebhookController::class, 'handlePush']);
+
+// Internal API for G-FAST (token-gated via X-Internal-Token; block /api/internal/* on public reverse proxy)
+Route::prefix('internal')->group(function () {
+    Route::get('/video-session', [InternalVideoController::class, 'session']);
+});
 

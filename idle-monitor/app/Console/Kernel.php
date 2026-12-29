@@ -63,14 +63,24 @@ class Kernel extends ConsoleKernel
             ->runInBackground()
             ->description('Pull Tracksolid alarm data (real-time, last 1 day)');
 
-        // ✅ PRIMARY: Pull Tracksolid GPS tracks every 3 minutes (last 1 hour)
+        // ✅ PRIMARY: Pull ALL Tracksolid live locations in 1 single API call every 2 minutes (jimi.user.device.location.list)
         $schedule->command('vss:pull-tracksolid-tracks', [
-            '--hours' => 1,
+            '--mode' => 'live',
         ])
-            ->everyThreeMinutes()
-            ->withoutOverlapping(10)
+            ->everyTwoMinutes()
+            ->withoutOverlapping(4)
             ->runInBackground()
-            ->description('Pull Tracksolid GPS track data (real-time, last 1 hour)');
+            ->description('Pull all Tracksolid live locations in 1 batch request (quota-safe)');
+
+        // ✅ BACKFILL: Pull Tracksolid per-IMEI track history only 4x/day (jimi.device.track.list) to stay far below daily quota
+        $schedule->command('vss:pull-tracksolid-tracks', [
+            '--mode' => 'history',
+            '--hours' => 3,
+        ])
+            ->cron('30 5,11,17,23 * * *')
+            ->withoutOverlapping(20)
+            ->runInBackground()
+            ->description('Low-frequency Tracksolid history backfill (4x/day, quota-safe)');
 
         // ✅ PRIMARY: Pull Tracksolid geofence reports every 5 minutes (last 2 hours)
         $schedule->command('vss:pull-tracksolid-geofence', [

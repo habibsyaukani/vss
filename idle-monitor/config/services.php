@@ -31,4 +31,8 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    'gfast' => [
+        'internal_token' => env('GFAST_INTERNAL_TOKEN'),
+    ],
+
 ];
