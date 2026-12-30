@@ -36,6 +36,8 @@ class VssAuthService
             // 1. Cek DB ApiToken lebih dulu jika masih valid
             try {
                 $latestToken = \App\Models\ApiToken::where('expires_at', '>', now())
+                    ->whereNotNull('pid')
+                    ->where('pid', '!=', '')
                     ->orderBy('expires_at', 'desc')
                     ->first();
                 if ($latestToken && !empty($latestToken->token)) {
@@ -71,6 +73,21 @@ class VssAuthService
         return $this->getToken();
     }
 
+    /**
+     * Paksa login baru langsung ke server VSS (lewati cache Redis dan skip DB token lama)
+     * agar pemulihan WebSocket tidak memakai ulang token yang sudah mati/senyap.
+     */
+    public function forceFreshAuthData(): array
+    {
+        Cache::forget('vss_auth_data');
+        Cache::forget('vss_auth_refresh_lock');
+
+        $authData = $this->loginWithRetry();
+        Cache::put('vss_auth_data', $authData, now()->addMinutes(25));
+
+        return $authData;
+    }
+
     private function loginWithRetry(): array
     {
         $maxRetries = 3;
@@ -93,14 +110,20 @@ class VssAuthService
             }
         }
 
-        // Fallback: Jika login rate limited atau gagal, gunakan token terbaru dari DB jika ada
+        // Fallback: hanya gunakan token DB yang masih valid DAN memiliki PID.
+        // PID wajib untuk login WebSocket Howen action 80000.
         try {
-            $fallbackToken = \App\Models\ApiToken::orderBy('created_at', 'desc')->first();
-            if ($fallbackToken && !empty($fallbackToken->token)) {
-                Log::warning('[VSS Auth] Rate-limit login reached. Menggunakan fallback token terbaru dari DB.');
+            $fallbackToken = \App\Models\ApiToken::whereNotNull('pid')
+                ->where('pid', '!=', '')
+                ->where('expires_at', '>', now())
+                ->orderBy('expires_at', 'desc')
+                ->first();
+
+            if ($fallbackToken && !empty($fallbackToken->token) && !empty($fallbackToken->pid)) {
+                Log::warning('[VSS Auth] Rate-limit login reached. Menggunakan fallback token + PID valid dari DB.');
                 $authData = [
                     'token' => $fallbackToken->token,
-                    'pid' => '',
+                    'pid' => $fallbackToken->pid,
                 ];
                 // Cache fallback token selama 5 menit agar tidak spam login request
                 Cache::put('vss_auth_data', $authData, now()->addMinutes(5));

@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\Cache;
 
 class HowenWebsocketListenCommand extends Command
 {
-    protected $signature = 'howen:websocket-listen {--silence-timeout=240 : Force reconnect if no 80003/80004 packet arrives within N seconds (min 180)}';
+    protected $signature = 'howen:websocket-listen {--silence-timeout=120 : Force reconnect if no valid 80003 GPS packet arrives within N seconds (min 90)}';
     protected $description = 'Listen to Howen WebSocket for real-time GPS and Alarms (VSS Port 36300)';
 
     private $authService;
@@ -28,14 +28,17 @@ class HowenWebsocketListenCommand extends Command
     // Track last heartbeat time for logging to avoid spam
     private $lastHeartbeatLog = 0;
 
-    // Watchdog: pantau waktu terakhir paket data 80003/80004 masuk
-    private int $lastDataPacketAt = 0;
-    private int $silenceTimeoutSeconds = 240;
+    // Watchdog: HANYA di-reset oleh paket GPS 80003 valid (bukan 80009/80004/80001)
+    private int $lastGpsAt = 0;
+    private int $silenceTimeoutSeconds = 120;
+    private int $postReconnectVerifySeconds = 60;
+    private int $maxWatchdogRecoveries = 2;
+    private int $watchdogRecoveryCount = 0;
+    private int $awaitingGpsDeadline = 0;
     private int $connectionGen = 0;
     private bool $reconnectScheduled = false;
-
-    // FIX: Lacak apakah login gagal agar bisa force refresh token pada reconnect
-    private $loginFailed = false;
+    private bool $forceFreshToken = false;
+    private bool $shouldExitFailure = false;
 
     // FIX: Counter reconnect untuk backoff bertahap
     private $reconnectAttempt = 0;
@@ -43,15 +46,18 @@ class HowenWebsocketListenCommand extends Command
     private array $deviceNameCache = [];
     private int $deviceCacheLoadedAt = 0;
 
-    public function handle()
+    public function handle(): int
     {
         $this->authService = new VssAuthService();
         $this->username = config('vss.username');
-        $this->silenceTimeoutSeconds = max(180, (int) $this->option('silence-timeout'));
+        $this->silenceTimeoutSeconds = max(90, (int) $this->option('silence-timeout'));
+        $this->lastGpsAt = time();
 
-        $this->info("Starting Howen WebSocket Listener Daemon (silence watchdog: {$this->silenceTimeoutSeconds}s)...");
+        $this->info("Starting Howen WebSocket Listener Daemon (GPS silence watchdog: {$this->silenceTimeoutSeconds}s)...");
         Log::info('[HowenWS] Starting WebSocket Listener', [
             'silence_timeout_s' => $this->silenceTimeoutSeconds,
+            'verify_after_reconnect_s' => $this->postReconnectVerifySeconds,
+            'max_recoveries_before_exit' => $this->maxWatchdogRecoveries,
         ]);
 
         $loop = Loop::get();
@@ -66,31 +72,39 @@ class HowenWebsocketListenCommand extends Command
 
         $this->connect($connector, $loop);
 
-        // Block and listen forever
+        // Block and listen forever unless escalated to exit(1)
         $loop->run();
+
+        if ($this->shouldExitFailure) {
+            $this->error('Exiting with code 1 so Docker performs a fresh container restart.');
+            return self::FAILURE;
+        }
+
+        return self::SUCCESS;
     }
 
     private function connect($connector, $loop, bool $isReconnect = false)
     {
+        if ($this->shouldExitFailure) {
+            return;
+        }
+
         $this->reconnectScheduled = false;
         $gen = ++$this->connectionGen;
 
         // 1. Get token and pid
         try {
-            if ($isReconnect && $this->authData && !$this->loginFailed) {
-                // Reuse token yang sudah ada saat reconnect HANYA jika login sebelumnya sukses
+            if ($isReconnect && $this->authData && !$this->forceFreshToken) {
                 Log::info('[HowenWS] Reconnect: reusing cached auth data');
             } else {
-                // FIX: Jika login gagal sebelumnya, paksa clear cache dan ambil token baru
-                if ($this->loginFailed) {
-                    Log::warning('[HowenWS] Previous login failed — forcing fresh token from server...');
-                    Cache::forget('vss_auth_data');
-                    Cache::forget('vss_auth_refresh_lock');
-                    $this->loginFailed = false;
+                if ($this->forceFreshToken) {
+                    Log::warning('[HowenWS] Forcing fresh token login via apiLogin (skipping cached/DB token)...');
+                    $this->forceFreshToken = false;
+                    $this->authData = $this->authService->forceFreshAuthData();
+                } else {
+                    $this->authData = $this->authService->getAuthData();
                 }
 
-                // Ambil data auth fresh
-                $this->authData = $this->authService->getAuthData();
                 Log::info('[HowenWS] Fresh auth data obtained', [
                     'has_pid' => !empty($this->authData['pid']),
                     'token_prefix' => substr($this->authData['token'] ?? '', 0, 10) . '...',
@@ -98,7 +112,12 @@ class HowenWebsocketListenCommand extends Command
             }
         } catch (\Exception $e) {
             $this->error('Failed to get Auth Data: ' . $e->getMessage());
-            Log::error("[HowenWS] Failed to get Auth Data: " . $e->getMessage());
+            Log::error('[HowenWS] Failed to get Auth Data: ' . $e->getMessage());
+            if ($this->watchdogRecoveryCount >= $this->maxWatchdogRecoveries
+                || ($this->watchdogRecoveryCount > 0 && $this->reconnectAttempt >= $this->maxWatchdogRecoveries)) {
+                $this->escalateExitFailure($loop, 'Auth failed during watchdog reconnect recovery');
+                return;
+            }
             $this->reconnect($connector, $loop);
             return;
         }
@@ -110,11 +129,13 @@ class HowenWebsocketListenCommand extends Command
 
         $connector($wsUrl)->then(function (WebSocket $conn) use ($connector, $loop, $gen) {
             $this->info("✅ Connected successfully to WebSocket server!");
-            Log::info("[HowenWS] Connected to WebSocket server");
+            Log::info("[HowenWS] Connected to WebSocket server", ['gen' => $gen]);
 
-            // Reset reconnect counter & silence watchdog baseline saat berhasil connect
+            // Reset reconnect counter; jika sedang recovery watchdog, beri jendela verifikasi 60 detik untuk paket 80003
             $this->reconnectAttempt = 0;
-            $this->lastDataPacketAt = time();
+            if ($this->watchdogRecoveryCount > 0) {
+                $this->awaitingGpsDeadline = time() + $this->postReconnectVerifySeconds;
+            }
 
             // 2. Send Login (Action 80000)
             // Hanya kirim pid jika ada nilainya (pid opsional di beberapa versi Howen)
@@ -157,37 +178,63 @@ class HowenWebsocketListenCommand extends Command
                 }
             });
 
-            // 3b. Start Silence Watchdog (tiap 30 detik cek jika 80003/80004 senyap > silenceTimeoutSeconds)
+            // 3b. Start GPS Silence Watchdog (cek tiap 15 detik; hanya 80003 GPS valid yg me-reset lastGpsAt)
             $watchdogTimer = null;
-            $watchdogTimer = $loop->addPeriodicTimer(30, function () use ($conn, $connector, $loop, $heartbeatTimer, &$watchdogTimer, $gen) {
-                if ($gen !== $this->connectionGen) {
+            $watchdogTimer = $loop->addPeriodicTimer(15, function () use ($conn, $connector, $loop, $heartbeatTimer, &$watchdogTimer, $gen) {
+                if ($gen !== $this->connectionGen || $this->shouldExitFailure) {
                     if ($watchdogTimer) {
                         $loop->cancelTimer($watchdogTimer);
                     }
                     return;
                 }
 
-                $silentFor = time() - $this->lastDataPacketAt;
-                if ($silentFor < $this->silenceTimeoutSeconds) {
-                    return;
+                $now = time();
+                $silentFor = $now - $this->lastGpsAt;
+
+                if ($this->watchdogRecoveryCount === 0) {
+                    if ($silentFor <= $this->silenceTimeoutSeconds) {
+                        return;
+                    }
+                } else {
+                    if ($now < $this->awaitingGpsDeadline) {
+                        return;
+                    }
+                    if ($this->watchdogRecoveryCount >= $this->maxWatchdogRecoveries) {
+                        $loop->cancelTimer($heartbeatTimer);
+                        if ($watchdogTimer) {
+                            $loop->cancelTimer($watchdogTimer);
+                        }
+                        try {
+                            $conn->close();
+                        } catch (\Throwable $e) {
+                            // ignore close error on escalation
+                        }
+                        $this->escalateExitFailure($loop, "No valid 80003 GPS received within {$this->postReconnectVerifySeconds}s after {$this->watchdogRecoveryCount} reconnect attempts (silent {$silentFor}s)");
+                        return;
+                    }
                 }
 
-                $this->warn("⚠️ Silence watchdog: tidak ada paket 80003/80004 selama {$silentFor}s meski heartbeat berjalan. Re-login & subscribe ulang...");
-                Log::warning("[HowenWS] Silence watchdog triggered: no 80003/80004 packets for {$silentFor}s despite heartbeat. Forcing fresh reconnect.", [
+                $this->watchdogRecoveryCount++;
+                $this->awaitingGpsDeadline = $now + $this->postReconnectVerifySeconds + 10;
+
+                $this->warn("⚠️ [HowenWS] Silence watchdog triggered after {$silentFor}s without GPS (attempt {$this->watchdogRecoveryCount}/{$this->maxWatchdogRecoveries})");
+                Log::warning("[HowenWS] Silence watchdog triggered after {$silentFor}s without GPS", [
                     'gen' => $gen,
+                    'recovery_attempt' => $this->watchdogRecoveryCount,
+                    'max_recoveries' => $this->maxWatchdogRecoveries,
                     'silence_timeout_s' => $this->silenceTimeoutSeconds,
                 ]);
 
-                // Paksa login ulang token fresh supaya subscribe 80001 benar-benar pulih
-                $this->loginFailed = true;
+                // Wajib login ulang token fresh (jangan pakai token cache lama) & subscribe 80001 ulang
+                $this->forceFreshToken = true;
                 $loop->cancelTimer($heartbeatTimer);
                 if ($watchdogTimer) {
                     $loop->cancelTimer($watchdogTimer);
                 }
 
-                // Fallback timer bila TCP socket half-open dan conn->close() tidak memicu event close
+                // Fallback timer bila socket TCP half-open dan conn->close() tidak memicu event close
                 $loop->addTimer(5, function () use ($connector, $loop, $gen) {
-                    if ($gen === $this->connectionGen && !$this->reconnectScheduled) {
+                    if ($gen === $this->connectionGen && !$this->reconnectScheduled && !$this->shouldExitFailure) {
                         Log::warning('[HowenWS] Watchdog close fallback triggered; reconnecting.');
                         $this->reconnect($connector, $loop);
                     }
@@ -230,14 +277,17 @@ class HowenWebsocketListenCommand extends Command
                             'action'  => '80001',
                             'payload' => ''
                         ]));
+                        if ($this->watchdogRecoveryCount > 0) {
+                            $this->awaitingGpsDeadline = time() + $this->postReconnectVerifySeconds;
+                        }
                         Log::info('[HowenWS] Subscribe sent');
                         $this->info('📡 Subscribed to realtime events!');
                     } else {
                         $this->error('❌ Login failed: ' . $rawPayload);
                         Log::error('[HowenWS] Login FAILED: ' . $rawPayload);
 
-                        // FIX: Tandai loginFailed = true agar reconnect berikutnya paksa refresh token
-                        $this->loginFailed = true;
+                        // Tandai forceFreshToken = true agar reconnect berikutnya login token baru
+                        $this->forceFreshToken = true;
 
                         // FIX: Batalkan heartbeat & watchdog timer sebelum tutup koneksi
                         $loop->cancelTimer($heartbeatTimer);
@@ -249,9 +299,8 @@ class HowenWebsocketListenCommand extends Command
                     return;
                 }
 
-                // Handle Subscribe Response
+                // Handle Subscribe Response (TIDAK me-reset lastGpsAt — hanya paket GPS 80003 valid)
                 if ($action === '80001') {
-                    $this->lastDataPacketAt = time();
                     Log::info('[HowenWS] Subscribe response: ' . substr($rawPayload, 0, 300));
                     $this->line('✅ Subscribe response received.');
                     return;
@@ -278,20 +327,38 @@ class HowenWebsocketListenCommand extends Command
         }, function (\Exception $e) use ($connector, $loop) {
             $this->error("❌ Could not connect: {$e->getMessage()}");
             Log::error("[HowenWS] Connect error: {$e->getMessage()}");
+            if ($this->watchdogRecoveryCount >= $this->maxWatchdogRecoveries
+                || ($this->watchdogRecoveryCount > 0 && $this->reconnectAttempt >= $this->maxWatchdogRecoveries)) {
+                $this->escalateExitFailure($loop, "WebSocket connect failed during watchdog recovery: {$e->getMessage()}");
+                return;
+            }
             $this->reconnect($connector, $loop);
         });
     }
 
+    private function escalateExitFailure($loop, string $reason): void
+    {
+        if ($this->shouldExitFailure) {
+            return;
+        }
+        $this->shouldExitFailure = true;
+        Log::error("[HowenWS] {$reason}. Exiting with code 1 for container restart.");
+        $this->error("❌ [HowenWS] {$reason}.");
+        $loop->stop();
+    }
+
     private function reconnect($connector, $loop)
     {
-        if ($this->reconnectScheduled) {
+        if ($this->reconnectScheduled || $this->shouldExitFailure) {
             return;
         }
         $this->reconnectScheduled = true;
 
         // FIX: Backoff bertahap - semakin sering gagal, semakin lama tunggu (max 60 detik)
         $this->reconnectAttempt++;
-        $delay = min($this->reconnectDelay * $this->reconnectAttempt, 60);
+        $delay = $this->watchdogRecoveryCount > 0
+            ? 3
+            : min($this->reconnectDelay * $this->reconnectAttempt, 60);
 
         $this->info("🔄 Reconnecting in {$delay} seconds... (attempt #{$this->reconnectAttempt})");
         Log::info("[HowenWS] Scheduling reconnect in {$delay}s (attempt #{$this->reconnectAttempt})");
@@ -308,12 +375,10 @@ class HowenWebsocketListenCommand extends Command
 
         try {
             switch ($action) {
-                case '80003': // GPS Position Push
-                    $this->lastDataPacketAt = time();
+                case '80003': // GPS Position Push (lastGpsAt di-reset di handleGpsPush setelah payload valid)
                     $this->handleGpsPush($payload);
                     break;
-                case '80004': // Alarm Push
-                    $this->lastDataPacketAt = time();
+                case '80004': // Alarm Push (NON-GPS: tidak me-reset lastGpsAt)
                     $this->handleAlarmPush($payload);
                     break;
                 case '80005': // Online/Offline Status (Opsional)
@@ -369,7 +434,7 @@ class HowenWebsocketListenCommand extends Command
                 if ($gpsTime->lessThan(now('Asia/Makassar')->startOfDay())) {
                     // Cetak log sesekali (tiap 100 data) agar terminal tidak freeze/lag, tapi user bisa lihat progress
                     if (rand(1, 100) === 1) {
-                        $this->line("⏩ Fast-forward backlog: skipping old data... ({$gpsTimeStr})");
+                        $this->line("⏩ Fast-forward backlog: skipping old data... ({$gpsTime->toDateTimeString()})");
                     }
                     return;
                 }
@@ -386,6 +451,15 @@ class HowenWebsocketListenCommand extends Command
         $lon = (float)($loc['longitude'] ?? 0);
 
         if ($lat == 0 || $lon == 0) return; // Invalid GPS
+
+        // Hanya reset silence watchdog setelah payload GPS 80003 terbukti valid & bukan backlog lama
+        $this->lastGpsAt = time();
+        if ($this->watchdogRecoveryCount > 0) {
+            Log::info("[HowenWS] GPS stream recovered after {$this->watchdogRecoveryCount} watchdog reconnect(s).");
+            $this->info("✅ GPS stream recovered.");
+            $this->watchdogRecoveryCount = 0;
+            $this->awaitingGpsDeadline = 0;
+        }
 
         $deviceName = $this->resolveDeviceName((string) $deviceId);
 
