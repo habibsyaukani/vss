@@ -41,17 +41,19 @@ class HowenAlarmService
         $token = $this->authService->getToken();
         
         $appTz = config('app.timezone', 'Asia/Makassar');
-        $toWib = function($timeStr) use ($appTz) {
+        $normalizeWita = function($timeStr) use ($appTz) {
             if (!$timeStr) return null;
             try {
-                return \Carbon\Carbon::parse($timeStr, $appTz)->setTimezone('Asia/Jakarta')->toDateTimeString();
+                return \Carbon\Carbon::parse($timeStr, $appTz)->toDateTimeString();
             } catch (\Exception $e) {
                 return $timeStr;
             }
         };
 
-        $beginTimeWib = $toWib($beginTime ?: SystemSetting::get('last_alarm_sync', now()->subDays(1)->toDateTimeString()));
-        $endTimeWib   = $toWib($endTime   ?: now()->toDateTimeString());
+        // Howen apiFindAllByTime.action menyaring berdasarkan jam lokal WITA (seperti GpsTrackSyncService),
+        // JANGAN digeser -1 jam ke Asia/Jakarta agar data 1 jam terakhir tidak terpotong.
+        $beginTimeParam = $normalizeWita($beginTime ?: SystemSetting::get('last_alarm_sync', now($appTz)->subMinutes(45)->toDateTimeString()));
+        $endTimeParam   = $normalizeWita($endTime   ?: now($appTz)->toDateTimeString());
 
         $maxRetries = 5;
         $retryDelay = 3000000; // 3 seconds awal
@@ -63,8 +65,8 @@ class HowenAlarmService
                         'token' => $token,
                         'pageNum' => $pageNum,
                         'pageCount' => $pageCount,
-                        'beginTime' => $beginTimeWib,
-                        'endTime' => $endTimeWib,
+                        'beginTime' => $beginTimeParam,
+                        'endTime' => $endTimeParam,
                         'alarmType' => $alarmType ?? '', // Reverted to empty string to fetch all alarms (Howen API might not filter sub-types correctly)
                         'deviceID' => $deviceId ?? '',
                     ],
