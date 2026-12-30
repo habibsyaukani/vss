@@ -155,9 +155,11 @@ class TracksolidApiService
 
         // 5. Calculate MD5 and convert to uppercase
         $sign = strtoupper(md5($fullStr));
-        
-        Log::info("[Tracksolid API] Sign Payload: {$fullStr} -> {$sign}");
-        
+
+        if (config('app.debug')) {
+            Log::debug("[Tracksolid API] Signed request for {$params['method']}");
+        }
+
         return $sign;
     }
 }

@@ -1,5 +1,11 @@
 version: '3.8'
 
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   # PHP Application Server
   app:
@@ -9,6 +15,7 @@ services:
     image: vss-idle-monitor-app
     container_name: idle-monitor-app
     restart: unless-stopped
+    logging: *default-logging
     working_dir: /var/www
     environment:
       TZ: Asia/Makassar
@@ -25,6 +32,7 @@ services:
     image: nginx:alpine
     container_name: idle-monitor-web
     restart: unless-stopped
+    logging: *default-logging
     ports:
       - "8088:80" # Maps server port 8088 to container port 80
       - "9097:80" # Maps server port 9097 to container port 80 (for external Nginx)
@@ -43,6 +51,7 @@ services:
     image: mysql:8.0
     container_name: idle-monitor-mysql
     restart: unless-stopped
+    logging: *default-logging
     ports:
       - "127.0.0.1:3306:3306" # Bind khusus localhost agar G-FAST bisa SELECT read-only secara lokal
     environment:
@@ -51,7 +60,7 @@ services:
       TZ: Asia/Makassar
     volumes:
       - idle-mysql-data:/var/lib/mysql
-    command: --default-authentication-plugin=mysql_native_password --default-time-zone=+08:00 --binlog_expire_logs_seconds=259200
+    command: --default-authentication-plugin=mysql_native_password --default-time-zone=+08:00 --skip-log-bin
     networks:
       - idle-network
 
@@ -60,6 +69,7 @@ services:
     image: redis:7-alpine
     container_name: idle-monitor-redis
     restart: unless-stopped
+    logging: *default-logging
     volumes:
       - idle-redis-data:/data
     networks:
@@ -73,6 +83,7 @@ services:
     image: vss-idle-monitor-app
     container_name: idle-monitor-worker
     restart: unless-stopped
+    logging: *default-logging
     working_dir: /var/www
     environment:
       TZ: Asia/Makassar
@@ -94,10 +105,11 @@ services:
     image: vss-idle-monitor-app
     container_name: idle-monitor-scheduler
     restart: unless-stopped
+    logging: *default-logging
     working_dir: /var/www
     environment:
       TZ: Asia/Makassar
-    command: sh -c "while true; do php artisan schedule:run; sleep 60; done"
+    command: sh -c "while true; do php artisan schedule:run; find /tmp -maxdepth 1 -type f -mtime +1 -delete 2>/dev/null || true; sleep 60; done"
     volumes:
       - ./:/var/www
     networks:
@@ -115,6 +127,7 @@ services:
     image: vss-idle-monitor-app
     container_name: idle-monitor-websocket
     restart: unless-stopped
+    logging: *default-logging
     working_dir: /var/www
     environment:
       TZ: Asia/Makassar
